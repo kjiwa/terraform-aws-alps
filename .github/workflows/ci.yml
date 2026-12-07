@@ -47,7 +47,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ env.TF_PLUGIN_CACHE_DIR }}
-          key: terraform-plugins-${{ hashFiles('versions.tf', 'examples/*/main.tf') }}
+          key: terraform-plugins-${{ hashFiles('versions.tf', 'modules/*/versions.tf', 'examples/*/main.tf') }}
       - run: mkdir -p "$TF_PLUGIN_CACHE_DIR"
       - name: tflint init
         run: tflint --init --config "$GITHUB_WORKSPACE/.tflint.hcl"
@@ -56,6 +56,8 @@ jobs:
       - uses: pre-commit/action@2c7b3805fd2a0fd8c1884dcaebf91fc102a13ecd # v3.0.1
       - name: terraform test
         run: terraform init -backend=false -input=false && terraform test
+      - name: terraform test (mail-backup)
+        run: terraform -chdir=modules/mail-backup init -backend=false -input=false && terraform -chdir=modules/mail-backup test
       - name: validate example
         run: terraform -chdir=examples/minimal init -backend=false -input=false && terraform -chdir=examples/minimal validate
       - name: lambda tests

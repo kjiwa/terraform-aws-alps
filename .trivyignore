@@ -1,7 +1,7 @@
 # Deliberate cost and architecture trade-offs.
 
-# Build bucket: SSE-S3 (AES256) encrypted. It holds build scripts and a theme
-# that the public repository already shows, and a CMK adds cost and key-policy
-# upkeep for nothing a reader could not already download.
+# Buckets are SSE-S3 (AES256) encrypted, and a CMK adds cost and key-policy
+# upkeep. The build bucket holds what the public repository already shows. The
+# mail-backup archive is private to the account and is read only through IAM.
 AVD-AWS-0132
 

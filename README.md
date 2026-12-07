@@ -70,6 +70,10 @@ Build inputs go to a private, versioned bucket as one archive. Writing it starts
 - `patch-40-plugins` adds every Go plugin directory in the inputs' `plugins/` to the Alps tree: it copies it to `plugins/<name>`, imports it in `cmd/alps/plugins.go` and appends its `icons.svg` symbols to the sprite, and `build.sh` runs `go test ./plugins/...` before the binary build. Only plugins that a variable enables are put in the inputs and listed in `alps.toml`. To ship another plugin, add `build/plugins/<name>/` (`plugin.go`, tests, `icons.svg`, `frontend/`) and a variable that adds its name to `extra_plugins` in `locals.tf`.
 - `dmarc_reports` enables the built-in DMARC plugin: a tab that reads aggregate reports from a mailbox folder named `DMARC` (gzip, zip or plain XML attachments) and summarizes them by sending source. Filing the reports into that folder is a mail filter rule, not part of this module.
 
+## Mail backup
+
+[modules/mail-backup](modules/mail-backup) copies the mailboxes into S3 daily. It is a separate module: the webmail does not need it, and it does not need the webmail.
+
 ## Alarms
 
 Set `alarm_topic_arn` to alarm each function's `Errors` and `Throttles` and the API's `5xx` to an SNS topic in the module's region. Without it no alarms exist.
@@ -89,6 +93,7 @@ The build role writes logs, reads the bucket and updates only the Alps function.
 
 ```sh
 terraform init -backend=false && terraform test
+terraform -chdir=modules/mail-backup init -backend=false && terraform -chdir=modules/mail-backup test
 node --test 'lambda/tests/*.test.mjs'
 sh scripts/tests/run.sh
 ```

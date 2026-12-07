@@ -2,6 +2,13 @@
 
 All notable changes are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and the project follows [Semantic Versioning](https://semver.org/). Until 1.0.0, a minor release may include breaking changes.
 
+## [0.3.0] - 2026-12-06
+
+### Added
+
+- Module `modules/mail-backup`: EventBridge Scheduler starts a CodeBuild project that pulls each mailbox with mbsync into a versioned S3 bucket, with an optional alarm when no build succeeds for two days.
+- `scripts/mail-restore.sh` downloads one mailbox from that archive and can push it to an empty mailbox.
+
 ## [0.2.0] - 2026-12-06
 
 ### Added
