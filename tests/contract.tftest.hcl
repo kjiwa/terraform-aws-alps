@@ -228,8 +228,13 @@ run "build_pipeline_inputs_and_trigger" {
   }
 
   assert {
-    condition     = jsondecode(local.build_files["settings.json"]) == { title = "Mail", alps_ref = "5cd9a1df460f4c56acc21dbd2c07cb8ea0623905", host = "mail.example.test", portal_url = "https://example.test/" }
-    error_message = "settings.json must carry the title, the Alps ref and the host."
+    condition     = jsondecode(local.build_files["settings.json"]) == { title = "Mail", alps_ref = "5cd9a1df460f4c56acc21dbd2c07cb8ea0623905", host = "mail.example.test", portal_url = "https://example.test/", suite = null, fonts = [] }
+    error_message = "settings.json must carry the title, the Alps ref, the host, the portal URL, no suite and no fonts."
+  }
+
+  assert {
+    condition     = alltrue([for f in ["suite/alps-suite-bar.ts", "suite/suite-gate-styles.ts", "suite/suite-header-styles.ts", "lib/suite.mjs"] : contains(keys(local.build_files), f)])
+    error_message = "The build inputs must carry the suite bar's sources."
   }
 
   assert {
@@ -456,4 +461,113 @@ run "dmarc_reports_enable_the_plugin_and_ship_its_source" {
     condition     = alltrue([for f in ["plugins/dmarc/plugin.go", "plugins/dmarc/report.go", "plugins/dmarc/report_test.go", "plugins/dmarc/icons.svg", "plugins/dmarc/testdata/google.xml", "plugins/dmarc/frontend/index.ts", "patch-40-plugins.mjs"] : contains(keys(local.build_files), f)])
     error_message = "The build inputs must carry the plugin source, its tests and the patch that adds it."
   }
+}
+
+run "suite_and_fonts_reach_the_build_and_the_bridge" {
+  command = plan
+
+  variables {
+    theme_css = ":root { --accent: #0f7a3a; }"
+    suite = {
+      name = "Example"
+      url  = "https://example.test/"
+      apps = [{ name = "Docs", url = "https://docs.example.test/" }, { name = "Mail", url = "https://mail.example.test/" }]
+    }
+    fonts = [{ family = "Example Mono", weight = 700, woff2_base64 = "d09GMg==" }]
+  }
+
+  assert {
+    condition     = jsondecode(local.build_files["settings.json"]).suite.apps[0].name == "Docs" && jsondecode(local.build_files["settings.json"]).suite.url == "https://example.test/"
+    error_message = "settings.json must carry the suite with its apps in the order given."
+  }
+
+  assert {
+    condition     = jsondecode(local.build_files["settings.json"]).fonts == [{ family = "Example Mono", weight = 700, file = "example-mono-700.woff2", woff2_base64 = "d09GMg==" }]
+    error_message = "settings.json must carry each font with the file name it is served as."
+  }
+
+  assert {
+    condition     = jsondecode(local.bridge_files["brand.json"]).theme_css == ":root { --accent: #0f7a3a; }" && jsondecode(local.bridge_files["brand.json"]).suite.name == "Example" && jsondecode(local.bridge_files["brand.json"]).title == "Mail"
+    error_message = "The bridge bundle must carry the theme, the suite and the title."
+  }
+
+  assert {
+    condition     = jsondecode(local.bridge_files["brand.json"]).fonts == [{ family = "Example Mono", weight = 700, file = "example-mono-700.woff2" }]
+    error_message = "The bridge declares the fonts the webmail serves, without their bytes."
+  }
+
+  assert {
+    condition     = alltrue([for f in ["handler.mjs", "http.mjs", "page.css", "brand.json"] : contains(keys(local.bridge_files), f)])
+    error_message = "The bridge bundle must carry its code, its stylesheet and the brand."
+  }
+}
+
+run "rejects_suite_url_that_is_not_a_path_or_https" {
+  command = plan
+
+  variables {
+    suite = { name = "Example", url = "javascript:alert(1)" }
+  }
+
+  expect_failures = [var.suite]
+}
+
+run "rejects_unnamed_suite_app" {
+  command = plan
+
+  variables {
+    suite = { name = "Example", url = "/", apps = [{ name = "", url = "https://docs.example.test/" }] }
+  }
+
+  expect_failures = [var.suite]
+}
+
+run "rejects_font_family_that_breaks_the_stylesheet" {
+  command = plan
+
+  variables {
+    fonts = [{ family = "x\"; }", weight = 400, woff2_base64 = "d09GMg==" }]
+  }
+
+  expect_failures = [var.fonts]
+}
+
+run "rejects_font_that_is_not_base64" {
+  command = plan
+
+  variables {
+    fonts = [{ family = "Mono", weight = 400, woff2_base64 = "not base64!" }]
+  }
+
+  expect_failures = [var.fonts]
+}
+
+run "rejects_two_fonts_with_one_file_name" {
+  command = plan
+
+  variables {
+    fonts = [{ family = "Mono", weight = 400, woff2_base64 = "d09GMg==" }, { family = "mono", weight = 400, woff2_base64 = "d09GMg==" }]
+  }
+
+  expect_failures = [var.fonts]
+}
+
+run "rejects_scripted_icon" {
+  command = plan
+
+  variables {
+    icon_svg = "<svg><svg:script>alert(1)</svg:script></svg>"
+  }
+
+  expect_failures = [var.icon_svg]
+}
+
+run "rejects_theme_that_closes_the_style_element" {
+  command = plan
+
+  variables {
+    theme_css = "</style><script>alert(1)</script>"
+  }
+
+  expect_failures = [var.theme_css]
 }

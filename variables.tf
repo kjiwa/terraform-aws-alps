@@ -135,12 +135,78 @@ variable "icon_svg" {
   description = "SVG markup for the webmail icon, or null for Alps's own."
   type        = string
   default     = null
+
+  validation {
+    condition     = var.icon_svg == null || !can(regex("(?i)<([\\w.-]+:)?(script|foreignObject)|javascript:|\\son\\w+\\s*=", var.icon_svg))
+    error_message = "icon_svg must not contain a script, a foreignObject or an event handler attribute, because the file is served from the application's origin."
+  }
 }
 
 variable "theme_css" {
-  description = "CSS custom properties that restyle the webmail, or null for Alps's stock theme."
+  description = "CSS custom properties that restyle the webmail and the sign-in bridge's pages, or null for the stock themes."
   type        = string
   default     = null
+
+  validation {
+    condition     = var.theme_css == null || !strcontains(try(lower(var.theme_css), ""), "</")
+    error_message = "theme_css must not contain a closing tag, because the bridge inlines it in a style element."
+  }
+}
+
+variable "suite" {
+  description = "Suite the webmail belongs to (object): its name, its home url, and the apps listed after Home in the order given; every url is a path starting with / or an https:// URL. The app named like title is marked current. null keeps the Alps header."
+  type = object({
+    name = string
+    url  = string
+    apps = optional(list(object({
+      name = string
+      url  = string
+    })), [])
+  })
+  default = null
+
+  validation {
+    condition = var.suite == null || try(alltrue([
+      for url in concat([var.suite.url], var.suite.apps[*].url) : can(regex("^(/($|[^/\\\\\\s])|https://[^/\\s])\\S*$", url))
+    ]), false)
+    error_message = "Every suite url must be a path starting with a single / or an https:// URL, so a link cannot be a script, plaintext or protocol-relative URL."
+  }
+
+  validation {
+    condition     = var.suite == null || try(alltrue([for name in concat([var.suite.name], var.suite.apps[*].name) : length(name) > 0]), false)
+    error_message = "The suite and every app in it need a name, because the bar shows it."
+  }
+}
+
+variable "fonts" {
+  description = "Web fonts the webmail serves from /fonts/ and declares (list of objects); theme_css names the families it uses."
+  type = list(object({
+    family       = string
+    weight       = number
+    woff2_base64 = string
+  }))
+  default  = []
+  nullable = false
+
+  validation {
+    condition     = alltrue([for font in var.fonts : can(regex("^[A-Za-z0-9 ._-]{1,40}$", font.family))])
+    error_message = "Every fonts family must be 1 to 40 letters, digits, spaces, dots, underscores and hyphens, because it is written into a stylesheet and a file name."
+  }
+
+  validation {
+    condition     = alltrue([for font in var.fonts : contains([100, 200, 300, 400, 500, 600, 700, 800, 900], font.weight)])
+    error_message = "Every fonts weight must be a multiple of 100 from 100 to 900, because each file declares one static weight."
+  }
+
+  validation {
+    condition     = alltrue([for font in var.fonts : can(regex("^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$", font.woff2_base64)) && length(font.woff2_base64) > 0])
+    error_message = "Every fonts woff2_base64 must be non-empty valid base64, because it is decoded into the file's bytes."
+  }
+
+  validation {
+    condition     = length(distinct([for font in var.fonts : "${replace(lower(font.family), "/[^a-z0-9]+/", "-")}-${font.weight}"])) == length(var.fonts)
+    error_message = "No two fonts entries may share a family and weight, because they would be served from the same file."
+  }
 }
 
 variable "alps_ref" {

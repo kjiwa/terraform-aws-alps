@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 
 import {
@@ -23,7 +24,9 @@ const SECURITY_HEADERS = {
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
 };
-const CSP = "default-src 'none'; style-src 'none'; frame-ancestors 'none'; form-action 'none'";
+const styleOf = (body) => body.match(/<style>([\s\S]*?)<\/style>/)[1];
+const csp = (body) =>
+  `default-src 'none'; style-src 'sha256-${createHash("sha256").update(styleOf(body)).digest("base64")}'; img-src 'self'; font-src 'self'; frame-ancestors 'none'; form-action 'none'`;
 const CLEARED = "sso_flow=; HttpOnly; Secure; SameSite=Lax; Path=/sso; Max-Age=0";
 
 function assertHardened(response) {
@@ -31,7 +34,9 @@ function assertHardened(response) {
     assert.equal(response.headers[name], value, name);
   }
   if (response.headers["content-type"]?.startsWith("text/html")) {
-    assert.equal(response.headers["content-security-policy"], CSP);
+    assert.equal(response.headers["content-security-policy"], csp(response.body));
+    assert.equal(response.body.split("<style").length, 2);
+    assert.doesNotMatch(response.body, /<script|style=/);
   }
 }
 
@@ -136,17 +141,58 @@ test("a second 401 from the token endpoint fails", async () => {
   assert.equal(world.fetches.filter((call) => call.url.endsWith("/oauth2/token")).length, 2);
 });
 
-test("the failure page is plain, static and links back", async () => {
+test("the failure page is a static gate card that links back", async () => {
   const world = createWorld();
   const response = await world.handler(callback({ error: "access_denied" }));
   assert.equal(response.headers["content-type"], "text/html; charset=utf-8");
   assert.match(response.body, /<meta name="color-scheme" content="light dark">/);
   assert.match(response.body, /<title>Sign-in did not complete<\/title>/);
   assert.match(response.body, /<h1>Sign-in did not complete<\/h1>/);
-  assert.match(response.body, /<a href="\/sso\/start">Try again<\/a>/);
-  assert.match(response.body, /<a href="https:\/\/example\.test\/">Back to the portal<\/a>/);
-  assert.doesNotMatch(response.body, /<script|style=|<style|access_denied/);
+  assert.match(response.body, /<section class="gate">/);
+  assert.match(response.body, /<a class="button primary" href="\/sso\/start">Try again<\/a>/);
+  assert.match(response.body, /<a class="note-link" href="https:\/\/example\.test\/">Back to the portal<\/a>/);
+  assert.doesNotMatch(response.body, /suite-bar"|@font-face|access_denied/);
 });
+
+const BRAND = {
+  title: "Mail",
+  suite: {
+    name: "Example <Suite>",
+    url: "https://example.test/",
+    apps: [
+      { name: "Docs", url: "https://docs.example.test/?a=1&b=2" },
+      { name: "Mail", url: "https://mail.example.test/" },
+    ],
+  },
+  theme_css: ":root {\r\n  --accent: #0f7a3a;\r\n}\r\n",
+  fonts: [{ family: "Example Mono", weight: 700, file: "example-mono-700.woff2" }],
+};
+
+for (const [label, event] of [
+  ["failure", () => callback({ error: "x" })],
+  ["not-found", () => request("/sso/other")],
+]) {
+  test(`the ${label} page wears the suite bar, the theme and the fonts`, async () => {
+    const response = await createWorld({ brand: BRAND }).handler(event());
+    assertHardened(response);
+    const { body } = response;
+    assert.match(body, /<title>[^<]+ - Example &#60;Suite&#62;<\/title>/);
+    assert.match(body, /<header class="suite-bar">/);
+    assert.match(body, /<img class="suite-mark" src="\/favicon\.svg" alt="" width="28" height="28">/);
+    assert.deepEqual(
+      [...body.matchAll(/<a class="navlink" href="([^"]+)"( aria-current="true")?><span>([^<]+)</g)].map((m) => [m[3], m[1], Boolean(m[2])]),
+      [
+        ["Home", "https://example.test/", false],
+        ["Docs", "https://docs.example.test/?a=1&#38;b=2", false],
+        ["Mail", "https://mail.example.test/", true],
+      ],
+    );
+    assert.match(body, /<summary><span class="menu-text">Mail<\/span><\/summary>/);
+    assert.match(styleOf(body), /@font-face \{ font-family: "Example Mono"; font-weight: 700; font-display: swap; src: url\("\/fonts\/example-mono-700\.woff2"\)/);
+    assert.match(styleOf(body), /--accent: #0f7a3a;/);
+    assert.doesNotMatch(styleOf(body), /\r/);
+  });
+}
 
 const timeout = (target) => (url) => (url === target ? new DOMException("timed out", "TimeoutError") : undefined);
 const tokenOf = (overrides) => ({ tokenResponses: [() => tokenResponse({ token: idToken(overrides) })] });
