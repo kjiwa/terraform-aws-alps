@@ -23,7 +23,7 @@ A folder that mbsync cannot sync, such as one deleted on the server and created 
 aws s3 rm --recursive s3://<bucket>/mail/<address>/<folder>/
 ```
 
-The first run is the next scheduled one. To run it at once:
+A `rate()` schedule starts a backup as soon as the apply creates it, and a `cron()` schedule waits for its time. To run one by hand:
 
 ```sh
 aws codebuild start-build --project-name <project_name output>
