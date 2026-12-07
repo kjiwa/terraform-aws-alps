@@ -8,23 +8,31 @@ locals {
   login_key = replace(replace(random_bytes.login_key.base64, "+", "-"), "/", "_")
 
   alps_config = templatefile("${path.module}/alps.toml.tftpl", {
-    host      = var.host
-    port      = local.alps_port
-    login_key = local.login_key
-    imap_url  = var.imap_url
-    smtp_url  = var.smtp_url
-    dav_url   = var.dav_url
-    sieve_url = var.sieve_url
+    host          = var.host
+    port          = local.alps_port
+    login_key     = local.login_key
+    imap_url      = var.imap_url
+    smtp_url      = var.smtp_url
+    dav_url       = var.dav_url
+    sieve_url     = var.sieve_url
+    extra_plugins = local.extra_plugins
   })
+
+  # Plugins shipped under build/plugins and added to the Alps tree by patch-40-plugins.mjs.
+  extra_plugins = var.dmarc_reports ? ["dmarc"] : []
 
   bridge_function_name = "${var.name}-sso"
   build_project_name   = "${var.name}-build"
   inputs_prefix        = "inputs"
 
   # Everything CodeBuild reads, keyed by path inside the inputs archive: the
-  # files under build/, then the values the patches and the build consume.
+  # files under build/ (plugins only when enabled), then the values the patches
+  # and the build consume.
   build_files = merge(
-    { for file in fileset("${path.module}/build", "**") : file => file("${path.module}/build/${file}") },
+    {
+      for file in fileset("${path.module}/build", "**") : file => file("${path.module}/build/${file}")
+      if !startswith(file, "plugins/") || contains(local.extra_plugins, split("/", file)[1])
+    },
     {
       "theme.css" = var.theme_css == null ? "" : var.theme_css
       "icon.svg"  = var.icon_svg == null ? "" : var.icon_svg

@@ -393,3 +393,67 @@ run "rejects_portal_url_the_build_cannot_embed" {
 
   expect_failures = [var.portal_url]
 }
+
+run "no_alarms_without_a_topic" {
+  command = plan
+
+  assert {
+    condition     = length(aws_cloudwatch_metric_alarm.function) == 0 && length(aws_cloudwatch_metric_alarm.api) == 0
+    error_message = "Without alarm_topic_arn the module creates no alarms."
+  }
+}
+
+run "alarms_notify_the_topic" {
+  command = plan
+
+  variables {
+    alarm_topic_arn = "arn:aws:sns:ca-central-1:123456789012:alarms"
+  }
+
+  assert {
+    condition     = toset(keys(aws_cloudwatch_metric_alarm.function)) == toset(["webmail-Errors", "webmail-Throttles", "sso-Errors", "sso-Throttles"])
+    error_message = "Both functions are alarmed on Errors and Throttles."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.function["webmail-Errors"].dimensions["FunctionName"] == "alps" && aws_cloudwatch_metric_alarm.function["sso-Throttles"].dimensions["FunctionName"] == "alps-sso" && aws_cloudwatch_metric_alarm.function["sso-Throttles"].namespace == "AWS/Lambda"
+    error_message = "Each function alarm is scoped to its function."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.api[0].namespace == "AWS/ApiGateway" && aws_cloudwatch_metric_alarm.api[0].metric_name == "5xx" && aws_cloudwatch_metric_alarm.api[0].dimensions["Stage"] == "$default"
+    error_message = "The API is alarmed on 5xx for the default stage."
+  }
+
+  assert {
+    condition     = alltrue([for a in concat(values(aws_cloudwatch_metric_alarm.function), aws_cloudwatch_metric_alarm.api) : a.treat_missing_data == "notBreaching" && a.alarm_actions == toset(["arn:aws:sns:ca-central-1:123456789012:alarms"])])
+    error_message = "Quiet periods are not breaches, and every alarm notifies the topic."
+  }
+}
+
+run "dmarc_is_off_by_default" {
+  command = plan
+
+  assert {
+    condition     = !strcontains(local.alps_config, "plugin.dmarc") && !anytrue([for f in keys(local.build_files) : startswith(f, "plugins/")])
+    error_message = "Without dmarc_reports the config and the build inputs carry no extra plugin."
+  }
+}
+
+run "dmarc_reports_enable_the_plugin_and_ship_its_source" {
+  command = plan
+
+  variables {
+    dmarc_reports = true
+  }
+
+  assert {
+    condition     = strcontains(local.alps_config, "[plugin.dmarc]\nenabled = true")
+    error_message = "dmarc_reports must enable the DMARC plugin, because one enabled section turns the rest off."
+  }
+
+  assert {
+    condition     = alltrue([for f in ["plugins/dmarc/plugin.go", "plugins/dmarc/report.go", "plugins/dmarc/report_test.go", "plugins/dmarc/icons.svg", "plugins/dmarc/testdata/google.xml", "plugins/dmarc/frontend/index.ts", "patch-40-plugins.mjs"] : contains(keys(local.build_files), f)])
+    error_message = "The build inputs must carry the plugin source, its tests and the patch that adds it."
+  }
+}

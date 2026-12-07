@@ -1,7 +1,7 @@
 // A pristine copy of the pinned Alps frontend per test, and a runner for the patches.
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,6 +48,8 @@ export const copyTree = (pristine) => {
     recursive: true,
     filter: (path) => !path.includes("node_modules"),
   });
+  mkdirSync(join(dir, "cmd/alps"), { recursive: true });
+  cpSync(join(pristine, "cmd/alps/plugins.go"), join(dir, "cmd/alps/plugins.go"));
   return dir;
 };
 
@@ -57,6 +59,14 @@ export const writeInputs = (overrides = {}) => {
   files["settings.json"] ??= JSON.stringify(SETTINGS);
   for (const [name, content] of Object.entries(files)) writeFileSync(join(dir, name), content);
   return dir;
+};
+
+// Puts the spine's own build/plugins/NAME directories into an inputs directory.
+export const addPlugins = (inputsDir, names) => {
+  for (const name of names) {
+    cpSync(join(BUILD_DIR, "plugins", name), join(inputsDir, "plugins", name), { recursive: true });
+  }
+  return inputsDir;
 };
 
 export const runPatch = (name, alpsDir, inputsDir) =>

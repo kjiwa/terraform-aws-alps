@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  copyTree, ICON_SVG, pinnedTree, read, runPatch, SETTINGS, SKIP_MESSAGE, snapshot, writeInputs, write,
+  addPlugins, copyTree, ICON_SVG, pinnedTree, read, runPatch, SETTINGS, SKIP_MESSAGE, snapshot, writeInputs, write,
 } from "./tree.mjs";
 
 const PATCHES = ["patch-10-theme.mjs", "patch-20-paths.mjs", "patch-30-sso.mjs"];
@@ -235,3 +235,62 @@ describe("patch-30-sso.mjs", { skip: skip() }, () => {
   }
 });
 
+
+describe("patch-40-plugins.mjs", { skip: skip() }, () => {
+  const REGISTRY = "cmd/alps/plugins.go";
+  const SPRITE = "frontend/public/assets/icons/sprite.svg";
+  const withDmarc = () => addPlugins(writeInputs(FULL_INPUTS), ["dmarc"]);
+
+  test("does nothing without a plugins directory", () => {
+    const tree = copyTree(pristine);
+    const before = snapshot(tree);
+    assert.equal(runPatch("patch-40-plugins.mjs", tree, writeInputs(FULL_INPUTS)).status, 0);
+    assert.deepEqual(snapshot(tree), before);
+  });
+
+  test("copies the plugin, imports it before gpg and appends its icons", () => {
+    const tree = copyTree(pristine);
+    const result = runPatch("patch-40-plugins.mjs", tree, withDmarc());
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(existsSync(join(tree, "plugins/dmarc/plugin.go")));
+    assert.ok(existsSync(join(tree, "plugins/dmarc/frontend/index.ts")));
+    assert.match(read(tree, REGISTRY), /_ "github.com\/migadu\/alps\/plugins\/dmarc"\n\t_ "github.com\/migadu\/alps\/plugins\/gpg"\n/);
+    const sprite = read(tree, SPRITE);
+    assert.equal(sprite.split('<symbol id="dmarc"').length - 1, 1);
+    assert.ok(sprite.trimEnd().endsWith("</svg>"));
+  });
+
+  test("a second run fails because the plugin is already there", () => {
+    const tree = copyTree(pristine);
+    const inputs = withDmarc();
+    assert.equal(runPatch("patch-40-plugins.mjs", tree, inputs).status, 0);
+    const again = runPatch("patch-40-plugins.mjs", tree, inputs);
+    assert.equal(again.status, 1);
+    assert.match(again.stderr, /^patch-40-plugins: plugins\/dmarc: already exists/m);
+  });
+
+  for (const [file, needle, mutate] of [
+    [REGISTRY, "plugins/gpg", (t) => t.replace('\t_ "github.com/migadu/alps/plugins/gpg"\n', "")],
+    [SPRITE, "</svg>", (t) => t.replace("</svg>", "")],
+  ]) {
+    test(`fails naming ${needle} in ${file} when the anchor is gone`, () => {
+      const tree = copyTree(pristine);
+      const text = read(tree, file);
+      write(tree, file, mutate(text));
+      const result = runPatch("patch-40-plugins.mjs", tree, withDmarc());
+      assert.equal(result.status, 1, result.stderr);
+      assert.ok(result.stderr.includes(file), result.stderr);
+      assert.ok(result.stderr.includes(needle), result.stderr);
+      assert.match(result.stderr, /found 0/);
+    });
+  }
+
+  test("rejects a plugin directory that is not a Go package name", () => {
+    const inputs = writeInputs(FULL_INPUTS);
+    mkdirSync(join(inputs, "plugins/Bad-Name"), { recursive: true });
+    writeFileSync(join(inputs, "plugins/Bad-Name/plugin.go"), "package x\n");
+    const result = runPatch("patch-40-plugins.mjs", copyTree(pristine), inputs);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Bad-Name/);
+  });
+});

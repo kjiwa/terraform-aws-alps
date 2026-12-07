@@ -63,6 +63,12 @@ _apply_patches() {
   done
 }
 
+# _test_plugins ALPS_DIR: runs the plugin tests when the inputs add plugins.
+_test_plugins() {
+  [ -d "$INPUTS/plugins" ] || return 0
+  (cd "$1" && go test ./plugins/...)
+}
+
 _build_frontend() {
   cp "$INPUTS/vite.config.mjs" "$1/frontend/vite.alps.config.mjs"
   (cd "$1/frontend" && npm ci --no-audit --no-fund && npm run build -- --config vite.alps.config.mjs)
@@ -108,6 +114,7 @@ main() {
   _fetch_alps "$_main_work/alps" "$_main_ref"
   _apply_patches "$_main_work/alps"
   _build_frontend "$_main_work/alps"
+  _test_plugins "$_main_work/alps"
   _build_binary "$_main_work/alps" "$_main_work/stage/alps"
   _package "$_main_work/stage" "$_main_work/alps.zip"
   _deploy "$_main_work/alps.zip"
