@@ -2,6 +2,19 @@
 
 All notable changes are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and the project follows [Semantic Versioning](https://semver.org/). Until 1.0.0, a minor release may include breaking changes.
 
+## [0.4.0] - 2026-12-06
+
+### Added
+
+- `build/build.sh` runs outside CodeBuild: `build.sh <output.zip>` writes the bundle, deploys only when `FUNCTION_NAME` is set, and uses the Node and Go on `PATH` unless `NODE_VERSION` or `GO_VERSION` is set.
+- `settings.json` takes `skip_patches` to leave patches out, such as `patch-30-sso` for the stock password login, and `login_title` to show the title on the sign-in card.
+- `theme.css` takes `--alps-<key>` to set one Alps colour or fill and `--theme-color` for the browser's theme colour. With a `fonts/` directory in the inputs, its `@font-face` rules are served by the webmail.
+
+### Changed
+
+- The build fails when the first page asks for more than six assets or the frontend names a file it lacks.
+- `theme.css` now rejects an `--alps-<key>` that Alps has no colour for.
+
 ## [0.3.0] - 2026-12-06
 
 ### Added

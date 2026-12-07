@@ -192,6 +192,121 @@ describe("patch-10-theme.mjs", { skip: skip() }, () => {
   }
 });
 
+describe("patch-10-theme.mjs optional inputs", { skip: skip() }, () => {
+  const OVERRIDES = `
+:root {
+  --bg: light-dark(#fafafa, #101010);
+  --accent: light-dark(#0066cc, #66aaff);
+  --alps-bg-tertiary: light-dark(#eeeeee, #222222);
+  --alps-accent-hover: light-dark(#003366, #99ccff);
+  --alps-success: #008800;
+  --alps-accent-fill: light-dark(var(--accent-color), #224488);
+  --theme-color: light-dark(#000077, #000066);
+}
+`;
+  const FACE = '@font-face{font-family:"Test Sans";src:url("https://cdn.example.test/a/test.woff2") format("woff2")}';
+  const LOGIN = "frontend/src/pages/login-page.ts";
+
+  const withFonts = (css, files) => {
+    const inputs = writeInputs({ "theme.css": css });
+    mkdirSync(join(inputs, "fonts"));
+    for (const file of files) writeFileSync(join(inputs, "fonts", file), file);
+    return inputs;
+  };
+
+  test("--alps-* replaces a derived value or adds a fill", () => {
+    const { tree } = patched(["patch-10-theme.mjs"], { "theme.css": OVERRIDES });
+    const themes = read(tree, "frontend/src/store/themes.ts");
+    assert.equal(bundleValue(themes, "alps-light", "bg-tertiary"), "#eeeeee");
+    assert.equal(bundleValue(themes, "alps-dark", "bg-tertiary"), "#222222");
+    assert.equal(bundleValue(themes, "alps-light", "accent-hover"), "#003366");
+    assert.equal(bundleValue(themes, "alps-dark", "success"), "#008800");
+    assert.match(themes, /id: 'alps-light',\n    tokens: \{ 'accent-fill': 'var\(--accent-color\)' \},/);
+    assert.match(themes, /id: 'alps-dark',\n    tokens: \{ 'accent-fill': '#224488' \},/);
+  });
+
+  test("--theme-color replaces bg in the metas", () => {
+    const { tree } = patched(["patch-10-theme.mjs"], { "theme.css": OVERRIDES });
+    const html = read(tree, "frontend/index.html");
+    assert.match(html, /media="\(prefers-color-scheme: light\)" content="#000077"/);
+    assert.match(html, /media="\(prefers-color-scheme: dark\)" content="#000066"/);
+  });
+
+  test("rejects an --alps-* name Alps does not have", () => {
+    const inputs = writeInputs({ "theme.css": ":root { --alps-bg-tertairy: red; }" });
+    const result = runPatch("patch-10-theme.mjs", copyTree(pristine), inputs);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /^patch-10-theme: theme\.css: --alps-bg-tertairy/m);
+  });
+
+  test("serves @font-face rules from fonts/", () => {
+    const tree = copyTree(pristine);
+    const result = runPatch("patch-10-theme.mjs", tree, withFonts(FACE, ["test.woff2", "LICENSE.txt"]));
+    assert.equal(result.status, 0, result.stderr);
+    const css = read(tree, "frontend/src/index.css");
+    assert.match(css, /^@font-face\{font-family:"Test Sans";src:url\("\/fonts\/test\.woff2"\)/);
+    assert.doesNotMatch(css, /cdn\.example\.test/);
+    assert.equal(read(tree, "frontend/public/fonts/test.woff2"), "test.woff2");
+    assert.ok(!existsSync(join(tree, "frontend/public/fonts/LICENSE.txt")));
+  });
+
+  test("ignores @font-face rules without fonts/", () => {
+    const { tree } = patched(["patch-10-theme.mjs"], { "theme.css": FACE });
+    assert.doesNotMatch(read(tree, "frontend/src/index.css"), /@font-face/);
+  });
+
+  for (const [label, css, files, message] of [
+    ["a rule naming a file fonts/ lacks", FACE, [], /fonts\/test\.woff2: missing/],
+    ["fonts/ without a rule", ":root {}", ["test.woff2"], /no @font-face rule/],
+    ["a url() it cannot rewrite", '@font-face{src:URL("https://cdn.example.test/a(1).woff2")}', [], /cannot rewrite/],
+    [
+      "two URLs with one file name",
+      '@font-face{src:url("latin/test.woff2")}@font-face{src:url("greek/test.woff2")}',
+      ["test.woff2"],
+      /two URLs name test\.woff2/,
+    ],
+  ]) {
+    test(`rejects ${label}`, () => {
+      const result = runPatch("patch-10-theme.mjs", copyTree(pristine), withFonts(css, files));
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, message);
+    });
+  }
+
+  test("login_title puts the title on the sign-in card, and the SSO patch still applies", () => {
+    const settings = JSON.stringify({ ...SETTINGS, login_title: true });
+    const { tree } = patched(["patch-10-theme.mjs", "patch-30-sso.mjs"], { "settings.json": settings });
+    assert.match(read(tree, LOGIN), /<alps-auth-card\n        branded\n        title="Test Mail"\n        subtitle=/);
+  });
+
+  test("an upper-case URL() is rewritten too", () => {
+    const tree = copyTree(pristine);
+    const inputs = withFonts('@font-face{src:URL("https://cdn.example.test/test.woff2")}', ["test.woff2"]);
+    assert.equal(runPatch("patch-10-theme.mjs", tree, inputs).status, 0);
+    assert.doesNotMatch(read(tree, "frontend/src/index.css"), /cdn\.example\.test/);
+  });
+
+  test("a login_title that is not true leaves the card alone", () => {
+    const settings = JSON.stringify({ ...SETTINGS, login_title: "false" });
+    const { tree } = patched(["patch-10-theme.mjs"], { "settings.json": settings });
+    assert.equal(read(tree, LOGIN), read(pristine, LOGIN));
+  });
+
+  test("login_title fails when the sign-in card is gone", () => {
+    const tree = copyTree(pristine);
+    write(tree, LOGIN, read(tree, LOGIN).replace("branded\n", "plain\n"));
+    const inputs = writeInputs({ "settings.json": JSON.stringify({ ...SETTINGS, login_title: true }) });
+    const result = runPatch("patch-10-theme.mjs", tree, inputs);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /login-page\.ts: .*alps-auth-card.*found 0/);
+  });
+
+  test("without login_title the sign-in card is untouched", () => {
+    const { tree } = patched(["patch-10-theme.mjs"]);
+    assert.equal(read(tree, LOGIN), read(pristine, LOGIN));
+  });
+});
+
 describe("patch-20-paths.mjs", { skip: skip() }, () => {
   test("adds a third encoding layer to both encoders", () => {
     const { tree } = patched(["patch-20-paths.mjs"]);
