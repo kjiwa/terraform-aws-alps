@@ -2,6 +2,12 @@
 
 All notable changes are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and the project follows [Semantic Versioning](https://semver.org/). Until 1.0.0, a minor release may include breaking changes.
 
+## [0.1.1] - 2026-12-06
+
+### Fixed
+
+- The frontend build merges chunks by when the browser requests them, so a first page load needs fewer parallel asset requests. Beyond the account's Lambda concurrency limit of ten, requests got 503s.
+
 ## [0.1.0] - 2026-12-06
 
 ### Added

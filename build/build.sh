@@ -64,7 +64,8 @@ _apply_patches() {
 }
 
 _build_frontend() {
-  (cd "$1/frontend" && npm ci --no-audit --no-fund && npm run build)
+  cp "$INPUTS/vite.config.mjs" "$1/frontend/vite.alps.config.mjs"
+  (cd "$1/frontend" && npm ci --no-audit --no-fund && npm run build -- --config vite.alps.config.mjs)
 }
 
 # _build_binary ALPS_DIR OUT: a static binary for Lambda on arm64.
