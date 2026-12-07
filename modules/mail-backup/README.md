@@ -1,0 +1,58 @@
+# mail-backup
+
+Daily copy of IMAP mailboxes into a private S3 bucket. EventBridge Scheduler starts a CodeBuild project that pulls each mailbox with [mbsync](https://isync.sourceforge.io/) into a Maildir under `mail/<address>/`. The pull is one-way: nothing on the mail server changes, a message deleted there is kept in the archive with its deleted flag, and the bucket keeps replaced and removed files for 365 days.
+
+```hcl
+module "mail_backup" {
+  source = "git::https://github.com/kjiwa/terraform-aws-alps.git//modules/mail-backup?ref=<commit sha>" # vX.Y.Z
+
+  mailboxes = {
+    "person@example.test" = "/example/mail/person"
+  }
+  alarm_topic_arn = aws_sns_topic.alerts.arn
+}
+```
+
+Inputs are described in [variables.tf](variables.tf), outputs in [outputs.tf](outputs.tf). Each password parameter must be a SecureString under the default `aws/ssm` key: the build has no grant on any other key.
+
+The mailbox list is fixed at apply. A mailbox added later is backed up after the next apply. A mailbox whose parameter is gone fails the build, after the others have been backed up, until an apply drops it. Its archive stays in the bucket.
+
+A folder that mbsync cannot sync, such as one deleted on the server and created again, fails every build until its archive is reset. The next run pulls it afresh, and the old files stay as noncurrent versions:
+
+```sh
+aws s3 rm --recursive s3://<bucket>/mail/<address>/<folder>/
+```
+
+The first run is the next scheduled one. To run it at once:
+
+```sh
+aws codebuild start-build --project-name <project_name output>
+```
+
+The build installs `isync` from the Ubuntu archive each run, so it needs no image of its own.
+
+With `alarm_topic_arn` set, one alarm fires when two days in a row have no successful build. A new alarm has no history, so it can report ALARM until the first build succeeds.
+
+## Restore
+
+[scripts/mail-restore.sh](../../scripts/mail-restore.sh) runs from a checkout of this repository, with AWS credentials and region in the environment. It needs `aws`, and `mbsync` to push.
+
+1. Download one mailbox into `~/mail-backup/<address>/` and print its message counts. This needs read access to the bucket.
+
+   ```sh
+   scripts/mail-restore.sh <bucket> <address>
+   ```
+
+2. To upload it again, create an empty mailbox for the address, store its password in its parameter, and keep the address in `mailboxes`: the restore channel comes from the applied module. Then push. This also needs `ssm:GetParameter` on that parameter.
+
+   ```sh
+   scripts/mail-restore.sh --push <bucket> <address>
+   ```
+
+   The push refuses to run until the address is typed again, because pushing into a mailbox that still holds the mail duplicates it. If it is interrupted, resume with the `mbsync` command it prints, not with the script.
+
+   The archive also holds mail deleted or moved on the server since it was first pulled. It comes back flagged as deleted, so expunge each folder after the push.
+
+To restore somewhere else, download, then edit `Host`, `User` and `PassCmd` for the address in `~/mail-backup/mbsyncrc` and run `mbsync -c ~/mail-backup/mbsyncrc restore-<address>` after removing every `.mbsyncstate` and `.uidvalidity` under `~/mail-backup/<address>/`. A Maildir reader can also open that directory directly.
+
+To recover a file removed or replaced within the last 365 days, list its versions with `aws s3api list-object-versions --bucket <bucket> --prefix mail/<address>/`.
