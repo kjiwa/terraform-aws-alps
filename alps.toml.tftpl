@@ -43,3 +43,8 @@ server = "${dav_url}"
 enabled = true
 server = "${sieve_url}"
 %{ endif ~}
+%{ for name in extra_plugins ~}
+
+[plugin.${name}]
+enabled = true
+%{ endfor ~}

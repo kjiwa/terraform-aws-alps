@@ -189,3 +189,15 @@ variable "memory_size" {
     error_message = "The memory size must be between 128 and 10240 MB, the range Lambda accepts."
   }
 }
+
+variable "dmarc_reports" {
+  description = "Add a DMARC tab to webmail that summarizes aggregate reports filed in a mailbox folder named DMARC."
+  type        = bool
+  default     = false
+}
+
+variable "alarm_topic_arn" {
+  description = "SNS topic, in this module's region, that receives the function and API alarms; null creates none."
+  type        = string
+  default     = null
+}

@@ -2,6 +2,13 @@
 
 All notable changes are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and the project follows [Semantic Versioning](https://semver.org/). Until 1.0.0, a minor release may include breaking changes.
 
+## [0.2.0] - 2026-12-06
+
+### Added
+
+- Input `alarm_topic_arn`. It adds alarms on `Errors` and `Throttles` for the webmail and sign-in functions and on the API's `5xx`, all to that topic. Null adds none.
+- Input `dmarc_reports` adds a DMARC tab that summarizes aggregate reports filed in a `DMARC` folder. It ships as the first plugin under `build/plugins/`, added to the Alps tree by `patch-40-plugins`, and the build runs `go test ./plugins/...` when plugins are present.
+
 ## [0.1.1] - 2026-12-06
 
 ### Fixed

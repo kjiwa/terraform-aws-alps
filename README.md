@@ -67,6 +67,13 @@ Build inputs go to a private, versioned bucket as one archive. Writing it starts
 - `patch-20-paths` re-encodes mailbox and DAV path segments for API Gateway's extra decoding.
 - `patch-30-sso` makes the sign-in route redirect to `/sso/start`. After a sign-out it shows "Signed out" with links to sign in again and back to the portal (`portal_url`). `#/login?password` shows the stock form as a break-glass way in.
 
+- `patch-40-plugins` adds every Go plugin directory in the inputs' `plugins/` to the Alps tree: it copies it to `plugins/<name>`, imports it in `cmd/alps/plugins.go` and appends its `icons.svg` symbols to the sprite, and `build.sh` runs `go test ./plugins/...` before the binary build. Only plugins that a variable enables are put in the inputs and listed in `alps.toml`. To ship another plugin, add `build/plugins/<name>/` (`plugin.go`, tests, `icons.svg`, `frontend/`) and a variable that adds its name to `extra_plugins` in `locals.tf`.
+- `dmarc_reports` enables the built-in DMARC plugin: a tab that reads aggregate reports from a mailbox folder named `DMARC` (gzip, zip or plain XML attachments) and summarizes them by sending source. Filing the reports into that folder is a mail filter rule, not part of this module.
+
+## Alarms
+
+Set `alarm_topic_arn` to alarm each function's `Errors` and `Throttles` and the API's `5xx` to an SNS topic in the module's region. Without it no alarms exist.
+
 Run the patch tests with `ALPS_DIR=<checkout of alps_ref> node --test 'tests/build/*.test.mjs'`; without `ALPS_DIR` the pinned ref is fetched. Node and Go are pinned in `build/buildspec.yml` and checked against published checksums.
 
 The build role writes logs, reads the bucket and updates only the Alps function. Changing `alps_ref`, `title`, `host`, the theme, the icon or anything under `build/` and applying starts a build.
@@ -113,6 +120,8 @@ sh scripts/tests/run.sh
 | [aws_cloudwatch_log_group.bridge](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_log_group) | resource |
 | [aws_cloudwatch_log_group.build](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_log_group) | resource |
 | [aws_cloudwatch_log_group.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_log_group) | resource |
+| [aws_cloudwatch_metric_alarm.api](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_metric_alarm) | resource |
+| [aws_cloudwatch_metric_alarm.function](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_metric_alarm) | resource |
 | [aws_codebuild_project.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/codebuild_project) | resource |
 | [aws_iam_role.bridge](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
 | [aws_iam_role.build](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
@@ -161,7 +170,9 @@ sh scripts/tests/run.sh
 | password\_parameter\_prefix | SSM parameter path prefix; each person's mail password is a SecureString at <prefix>/<handle>. | `string` | n/a | yes |
 | portal\_url | Portal URL the sign-in failure page links back to. | `string` | n/a | yes |
 | smtp\_url | SMTP server URL, such as smtps://smtp.example.test:465. | `string` | n/a | yes |
+| alarm\_topic\_arn | SNS topic, in this module's region, that receives the function and API alarms; null creates none. | `string` | `null` | no |
 | alps\_ref | Full commit SHA of Alps to build. | `string` | `"5cd9a1df460f4c56acc21dbd2c07cb8ea0623905"` | no |
+| dmarc\_reports | Add a DMARC tab to webmail that summarizes aggregate reports filed in a mailbox folder named DMARC. | `bool` | `false` | no |
 | icon\_svg | SVG markup for the webmail icon, or null for Alps's own. | `string` | `null` | no |
 | login\_key\_version | Version of the generated login key; raising it signs everyone out of webmail. | `number` | `1` | no |
 | memory\_size | Memory in MB for the Alps function. | `number` | `512` | no |
