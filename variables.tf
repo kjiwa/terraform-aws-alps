@@ -154,7 +154,7 @@ variable "theme_css" {
 }
 
 variable "suite" {
-  description = "Suite the webmail belongs to (object): its name, its home url, and the apps listed after Home in the order given; every url is a path starting with / or an https:// URL. The app named like title is marked current. null keeps the Alps header."
+  description = "Suite the webmail belongs to (object): its name, its home url, and the apps listed after Home in the order given; every url is an https:// URL and the home url has no #. The app named like title is marked current. null keeps the Alps header."
   type = object({
     name = string
     url  = string
@@ -167,9 +167,10 @@ variable "suite" {
 
   validation {
     condition = var.suite == null || try(alltrue([
-      for url in concat([var.suite.url], var.suite.apps[*].url) : can(regex("^(/($|[^/\\\\\\s])|https://[^/\\s])\\S*$", url))
+      can(regex("^https://[^/\\s#][^\\s#]*$", var.suite.url)),
+      alltrue([for url in var.suite.apps[*].url : can(regex("^https://[^/\\s]\\S*$", url))]),
     ]), false)
-    error_message = "Every suite url must be a path starting with a single / or an https:// URL, so a link cannot be a script, plaintext or protocol-relative URL."
+    error_message = "Every suite url must be an https:// URL and the home url must have no #, because a path stays inside the webmail and sign-out appends its own fragment."
   }
 
   validation {

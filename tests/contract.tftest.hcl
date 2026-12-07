@@ -512,11 +512,21 @@ run "rejects_suite_url_that_is_not_a_path_or_https" {
   expect_failures = [var.suite]
 }
 
+run "rejects_suite_path_url" {
+  command = plan
+
+  variables {
+    suite = { name = "Example", url = "/" }
+  }
+
+  expect_failures = [var.suite]
+}
+
 run "rejects_unnamed_suite_app" {
   command = plan
 
   variables {
-    suite = { name = "Example", url = "/", apps = [{ name = "", url = "https://docs.example.test/" }] }
+    suite = { name = "Example", url = "https://example.test/", apps = [{ name = "", url = "https://docs.example.test/" }] }
   }
 
   expect_failures = [var.suite]

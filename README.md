@@ -223,7 +223,7 @@ sh scripts/tests/run.sh
 | memory\_size | Memory in MB for the Alps function. | `number` | `512` | no |
 | name | Prefix for resource names. | `string` | `"alps"` | no |
 | sieve\_url | ManageSieve server URL, such as managesieve://imap.example.test:4190, or null to omit the filters plugin. | `string` | `null` | no |
-| suite | Suite the webmail belongs to (object): its name, its home url, and the apps listed after Home in the order given; every url is a path starting with / or an https:// URL. The app named like title is marked current. null keeps the Alps header. | ```object({ name = string url = string apps = optional(list(object({ name = string url = string })), []) })``` | `null` | no |
+| suite | Suite the webmail belongs to (object): its name, its home url, and the apps listed after Home in the order given; every url is an https:// URL and the home url has no #. The app named like title is marked current. null keeps the Alps header. | ```object({ name = string url = string apps = optional(list(object({ name = string url = string })), []) })``` | `null` | no |
 | theme\_css | CSS custom properties that restyle the webmail and the sign-in bridge's pages, or null for the stock themes. | `string` | `null` | no |
 | throttle | Request limits on the API stage: burst is the bucket size and rate is requests per second. | ```object({ burst = optional(number, 20) rate = optional(number, 10) })``` | `{}` | no |
 | title | Product name shown in the webmail's title and header. | `string` | `"Mail"` | no |

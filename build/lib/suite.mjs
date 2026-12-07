@@ -5,7 +5,7 @@ import { PatchError, readInput, replaceOnce, rewrite } from "./edit.mjs";
 
 const COMPONENTS = "frontend/src/components";
 const SOURCES = ["alps-suite-bar.ts", "suite-gate-styles.ts", "suite-header-styles.ts"];
-const URL_PATTERN = /^(\/($|[^/\\\s])|https:\/\/[^/\s])\S*$/;
+const URL_PATTERN = /^https:\/\/[^/\s]\S*$/;
 
 const isLink = (link) =>
   typeof link?.name === "string" && link.name !== "" && typeof link.url === "string" && URL_PATTERN.test(link.url);
@@ -14,8 +14,8 @@ const isLink = (link) =>
 export const readSuite = ({ suite }) => {
   if (suite === undefined || suite === null) return null;
   const apps = suite.apps ?? [];
-  if (!isLink(suite) || !Array.isArray(apps) || !apps.every(isLink)) {
-    throw new PatchError("settings.json: suite needs a name and url, and each app both; a url is a path or https");
+  if (!isLink(suite) || suite.url.includes("#") || !Array.isArray(apps) || !apps.every(isLink)) {
+    throw new PatchError("settings.json: suite needs a name and url, and each app both; a url is https, and the home url has no #");
   }
   return { name: suite.name, url: suite.url, apps };
 };

@@ -69,6 +69,11 @@ const ON_ACCENT_RULES = [
     "background-color: var(--accent-fill, #2563eb);\n            color: var(--on-accent, #ffffff);",
   ],
   [
+    "plugins/caldav/frontend/calendar-time-grid.ts",
+    ".time-event:hover {\n            background-color: var(--accent-fill, #2563eb);",
+    ".time-event:hover {\n            background-color: color-mix(in srgb, var(--accent-fill, #2563eb) 85%, var(--text-primary, #111827));",
+  ],
+  [
     "plugins/caldav/frontend/tasks-list.ts",
     "background: transparent;\n            color: #fff;",
     "background: transparent;\n            color: var(--on-accent, #ffffff);",
@@ -255,7 +260,8 @@ const patchFontFaces = (alpsDir, inputsDir, css) => {
 
 const checkedFont = (font) => {
   const valid =
-    /^[A-Za-z0-9 ._-]{1,40}$/.test(font?.family) &&
+    typeof font?.family === "string" &&
+    /^[A-Za-z0-9 ._-]{1,40}$/.test(font.family) &&
     Number.isInteger(font.weight) &&
     /^[a-z0-9._-]+\.woff2$/.test(font.file) &&
     typeof font.woff2_base64 === "string";

@@ -20,7 +20,6 @@ export class AlpsSuiteBar extends LitElement {
       align-items: center;
       gap: 0.5rem;
       min-width: 0;
-      flex-shrink: 0;
       color: var(--text-primary, #111827);
       font-size: 1rem;
       line-height: 1.5;
@@ -58,6 +57,9 @@ export class AlpsSuiteBar extends LitElement {
     }
 
     .suite-name {
+      max-width: 12rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
       white-space: nowrap;
     }
 
@@ -87,6 +89,17 @@ export class AlpsSuiteBar extends LitElement {
     .navlink[aria-current] {
       border-bottom-color: var(--accent-color, #2563eb);
       font-weight: 700;
+    }
+
+    /* Forced colors paint a transparent border, which would underline every link. */
+    @media (forced-colors: active) {
+      .navlink {
+        border-bottom-color: Canvas;
+      }
+
+      .navlink[aria-current] {
+        border-bottom-color: Highlight;
+      }
     }
 
     .suite-menu {
