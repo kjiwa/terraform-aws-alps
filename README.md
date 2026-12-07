@@ -62,13 +62,31 @@ The certificate waits on a DNS record that exists only after the first apply sta
 
 Build inputs go to a private, versioned bucket as one archive. Writing it starts a CodeBuild project through EventBridge. The archive holds everything under `build/` (the buildspec, `build.sh`, the Lambda entrypoint `run.sh`, and any `patch-*.mjs` patch scripts), the theme, the icon and the settings. The build fetches Alps at `alps_ref`, applies the patches, builds the frontend and a static arm64 binary, and replaces the function's code. Every patch asserts exactly one match for each text it rewrites, so an upstream change fails the build instead of shipping a half-patched page.
 
-- `patch-10-theme` maps `theme.css` (`--bg --surface --text --muted --border --accent --on-accent --focus`, as colours or `light-dark()` pairs, plus optional `--font-body` and `--font-display`) onto the Alps light and dark themes, and sets the page title, theme colour and icon from `title` and `icon_svg`. Missing tokens keep the Alps defaults, and no webfont is fetched.
+- `patch-10-theme` maps `theme.css` (`--bg --surface --text --muted --border --accent --on-accent --focus`, as colours or `light-dark()` pairs, plus optional `--font-body` and `--font-display`) onto the Alps light and dark themes, and sets the page title, theme colour and icon from `title` and `icon_svg`. Missing tokens keep the Alps defaults, and no webfont is fetched from another host. `--alps-<key>` sets one Alps colour or fill (the keys are listed at the top of the patch), and `--theme-color` sets the browser's theme colour, which otherwise follows `--bg`.
 - `vite.config.mjs` replaces upstream's chunk grouping so files fetched together are merged: each asset request occupies a Lambda environment, and requests beyond the account's concurrency limit of ten get 503s.
 - `patch-20-paths` re-encodes mailbox and DAV path segments for API Gateway's extra decoding.
 - `patch-30-sso` makes the sign-in route redirect to `/sso/start`. After a sign-out it shows "Signed out" with links to sign in again and back to the portal (`portal_url`). `#/login?password` shows the stock form as a break-glass way in.
 
 - `patch-40-plugins` adds every Go plugin directory in the inputs' `plugins/` to the Alps tree: it copies it to `plugins/<name>`, imports it in `cmd/alps/plugins.go` and appends its `icons.svg` symbols to the sprite, and `build.sh` runs `go test ./plugins/...` before the binary build. Only plugins that a variable enables are put in the inputs and listed in `alps.toml`. To ship another plugin, add `build/plugins/<name>/` (`plugin.go`, tests, `icons.svg`, `frontend/`) and a variable that adds its name to `extra_plugins` in `locals.tf`.
 - `dmarc_reports` enables the built-in DMARC plugin: a tab that reads aggregate reports from a mailbox folder named `DMARC` (gzip, zip or plain XML attachments) and summarizes them by sending source. Filing the reports into that folder is a mail filter rule, not part of this module.
+
+The build stops if the first page asks for more than six assets, or if the frontend names a file it does not contain.
+
+## Building without the module
+
+`build/build.sh` also builds a bundle for a function managed elsewhere. Copy `build/` to a new directory, keep in `plugins/` only the plugins to compile in, add the inputs, and run it:
+
+```sh
+sh <inputs>/build.sh <output.zip>
+```
+
+| Input | Holds |
+|---|---|
+| `settings.json` | `title` and `alps_ref`. `portal_url` for `patch-30-sso`. Optional `skip_patches`, such as `["patch-30-sso"]` for the stock password login, and `login_title`, `true` to show the title on the sign-in card |
+| `theme.css`, `icon.svg` | The theme and icon above; either may be empty |
+| `fonts/` | Optional font files. `theme.css`'s `@font-face` rules are then served from them |
+
+It needs `git`, `jq` and `zip`, plus `node`, `npm` and `go` on `PATH`; setting `NODE_VERSION` or `GO_VERSION` downloads that toolchain for linux/arm64 instead. It deploys to `FUNCTION_NAME` only when that is set, which also needs the AWS CLI and credentials. Pin the repository to a commit.
 
 ## Mail backup
 
