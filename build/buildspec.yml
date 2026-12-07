@@ -1,0 +1,12 @@
+version: 0.2
+
+# Builds the Alps Lambda bundle and deploys it. The project passes FUNCTION_NAME.
+env:
+  variables:
+    NODE_VERSION: "24.23.0"
+    GO_VERSION: "1.26.5"
+
+phases:
+  build:
+    commands:
+      - sh build.sh

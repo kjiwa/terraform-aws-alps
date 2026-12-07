@@ -1,0 +1,45 @@
+[server]
+addr = "127.0.0.1:${port}"
+login_key = "${login_key}"
+trusted_origins = ["https://${host}"]
+trusted_proxies = ["127.0.0.1/32"]
+temp_dir = "/tmp"
+# Lambda serves one request at a time in each environment, so a second mail
+# connection per session cannot work beside the first.
+background_connection = false
+
+[webauthn]
+rpid = "${host}"
+origins = ["https://${host}"]
+
+[provider]
+type = "imap"
+
+[provider.imap]
+server = "${imap_url}"
+
+[smtp]
+server = "${smtp_url}"
+
+# Once a section sets enabled = true, only base (the core plugin) and the
+# enabled plugins load. The password plugin is absent on purpose: the mailbox
+# password lives in SSM, and Alps must not change it behind that store.
+[plugin.base]
+enabled = true
+
+[plugin.gpg]
+enabled = true
+
+[plugin.caldav]
+enabled = true
+server = "${dav_url}"
+
+[plugin.carddav]
+enabled = true
+server = "${dav_url}"
+%{ if sieve_url != null ~}
+
+[plugin.managesieve]
+enabled = true
+server = "${sieve_url}"
+%{ endif ~}
