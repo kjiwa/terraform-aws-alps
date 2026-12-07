@@ -70,6 +70,7 @@ resource "aws_lambda_function" "bridge" {
       CLIENT_ID                 = var.oidc.client_id
       USER_POOL_ID              = var.oidc.user_pool_id
       PASSWORD_PARAMETER_PREFIX = var.password_parameter_prefix
+      MAIL_DOMAIN               = var.mail_domain
       PORTAL_URL                = var.portal_url
     }
   }

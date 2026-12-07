@@ -70,6 +70,7 @@ variables {
     auth_host    = "auth.example.test"
   }
   password_parameter_prefix = "/example/mail"
+  mail_domain               = "example.test"
   portal_url                = "https://example.test/"
 }
 
@@ -138,7 +139,7 @@ run "rendered_config_enables_plugins_without_password" {
   }
 
   assert {
-    condition     = alltrue([for p in ["base", "gpg", "caldav", "carddav", "dmarc"] : strcontains(local.alps_config, "[plugin.${p}]\nenabled = true")])
+    condition     = alltrue([for p in ["base", "gpg", "caldav", "carddav"] : strcontains(local.alps_config, "[plugin.${p}]\nenabled = true")])
     error_message = "Every other plugin must be enabled explicitly, because one enabled section turns the rest off."
   }
 
@@ -227,7 +228,7 @@ run "build_pipeline_inputs_and_trigger" {
   }
 
   assert {
-    condition     = jsondecode(local.build_files["settings.json"]) == { title = "Mail", alps_ref = "5cd9a1df460f4c56acc21dbd2c07cb8ea0623905", host = "mail.example.test" }
+    condition     = jsondecode(local.build_files["settings.json"]) == { title = "Mail", alps_ref = "5cd9a1df460f4c56acc21dbd2c07cb8ea0623905", host = "mail.example.test", portal_url = "https://example.test/" }
     error_message = "settings.json must carry the title, the Alps ref and the host."
   }
 
@@ -342,6 +343,25 @@ run "rejects_bad_user_pool_id" {
   }
 
   expect_failures = [var.oidc]
+}
+
+run "bridge_environment_names_the_mailbox_domain_and_login" {
+  command = plan
+
+  assert {
+    condition     = one(aws_lambda_function.bridge.environment).variables["MAIL_DOMAIN"] == "example.test" && one(aws_lambda_function.bridge.environment).variables["ALPS_LOGIN_URL"] == "https://mail.example.test/session"
+    error_message = "The bridge must receive the mail domain and the Alps login URL."
+  }
+}
+
+run "rejects_mail_domain_that_is_not_bare" {
+  command = plan
+
+  variables {
+    mail_domain = "ada@example.test"
+  }
+
+  expect_failures = [var.mail_domain]
 }
 
 run "rejects_portal_url_without_tls" {

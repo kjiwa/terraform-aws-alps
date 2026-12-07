@@ -30,6 +30,7 @@ module "alps" {
   }
 
   password_parameter_prefix = "/example/mail"
+  mail_domain               = "example.test"
   portal_url                = "https://example.test/"
 }
 

@@ -100,6 +100,16 @@ variable "password_parameter_prefix" {
   }
 }
 
+variable "mail_domain" {
+  description = "Domain of the mailboxes; a person's webmail login is <handle>@<mail_domain>."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$", var.mail_domain))
+    error_message = "The mail domain must be a bare domain such as example.com, without a scheme, an at sign, a port or a path, because the bridge appends it to each handle to form the mailbox address."
+  }
+}
+
 variable "portal_url" {
   description = "Portal URL the sign-in failure page links back to."
   type        = string

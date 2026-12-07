@@ -27,7 +27,8 @@ provider "aws" {
 module "alps" {
   source = "git::https://github.com/kjiwa/terraform-aws-alps.git?ref=<commit sha>" # vX.Y.Z
 
-  host      = "mail.example.test"
+  host        = "mail.example.test"
+  mail_domain = "example.test"
   imap_url  = "imaps://imap.example.test:993"
   smtp_url  = "smtps://smtp.example.test:465"
   dav_url   = "https://dav.example.test"
@@ -59,7 +60,13 @@ The certificate waits on a DNS record that exists only after the first apply sta
 
 ## Build
 
-Build inputs go to a private, versioned bucket as one archive. Writing it starts a CodeBuild project through EventBridge. The archive holds everything under `build/` (the buildspec, `build.sh`, the Lambda entrypoint `run.sh`, and any `patch-*.mjs` patch scripts), the theme, the icon and the settings. The build fetches Alps at `alps_ref`, applies the patches, builds the frontend and a static arm64 binary, and replaces the function's code. Node and Go are pinned in `build/buildspec.yml` and checked against published checksums.
+Build inputs go to a private, versioned bucket as one archive. Writing it starts a CodeBuild project through EventBridge. The archive holds everything under `build/` (the buildspec, `build.sh`, the Lambda entrypoint `run.sh`, and any `patch-*.mjs` patch scripts), the theme, the icon and the settings. The build fetches Alps at `alps_ref`, applies the patches, builds the frontend and a static arm64 binary, and replaces the function's code. Every patch asserts exactly one match for each text it rewrites, so an upstream change fails the build instead of shipping a half-patched page.
+
+- `patch-10-theme` maps `theme.css` (`--bg --surface --text --muted --border --accent --on-accent --focus`, as colours or `light-dark()` pairs, plus optional `--font-body` and `--font-display`) onto the Alps light and dark themes, and sets the page title, theme colour and icon from `title` and `icon_svg`. Missing tokens keep the Alps defaults, and no webfont is fetched.
+- `patch-20-paths` re-encodes mailbox and DAV path segments for API Gateway's extra decoding.
+- `patch-30-sso` makes the sign-in route redirect to `/sso/start`. After a sign-out it shows "Signed out" with links to sign in again and back to the portal (`portal_url`). `#/login?password` shows the stock form as a break-glass way in.
+
+Run the patch tests with `ALPS_DIR=<checkout of alps_ref> node --test 'tests/build/*.test.mjs'`; without `ALPS_DIR` the pinned ref is fetched. Node and Go are pinned in `build/buildspec.yml` and checked against published checksums.
 
 The build role writes logs, reads the bucket and updates only the Alps function. Changing `alps_ref`, `title`, `host`, the theme, the icon or anything under `build/` and applying starts a build.
 
@@ -148,6 +155,7 @@ sh scripts/tests/run.sh
 | dav\_url | CalDAV and CardDAV server URL, such as https://dav.example.test. | `string` | n/a | yes |
 | host | Fully qualified host name the webmail is served at. | `string` | n/a | yes |
 | imap\_url | IMAP server URL, such as imaps://imap.example.test:993. | `string` | n/a | yes |
+| mail\_domain | Domain of the mailboxes; a person's webmail login is <handle>@<mail\_domain>. | `string` | n/a | yes |
 | oidc | Confidential Cognito app client the sign-in bridge uses: issuer URL, client ID, user pool ID and the managed login host. | ```object({ issuer = string client_id = string user_pool_id = string auth_host = string })``` | n/a | yes |
 | password\_parameter\_prefix | SSM parameter path prefix; each person's mail password is a SecureString at <prefix>/<handle>. | `string` | n/a | yes |
 | portal\_url | Portal URL the sign-in failure page links back to. | `string` | n/a | yes |

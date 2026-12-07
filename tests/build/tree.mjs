@@ -1,0 +1,82 @@
+// A pristine copy of the pinned Alps frontend per test, and a runner for the patches.
+import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
+export const BUILD_DIR = join(root, "build");
+
+export const SETTINGS = {
+  title: "Test Mail",
+  alps_ref: "0".repeat(40),
+  host: "mail.example.test",
+  portal_url: "https://portal.example.test/",
+};
+
+const pinnedRef = () =>
+  readFileSync(join(root, "variables.tf"), "utf8").match(/variable "alps_ref"[\s\S]*?default\s*=\s*"([0-9a-f]{40})"/)[1];
+
+const fetchPinned = () => {
+  const dir = mkdtempSync(join(tmpdir(), "alps-pinned-"));
+  const git = (...args) => execFileSync("git", ["-C", dir, ...args], { stdio: "pipe", timeout: 120000 });
+  git("init", "-q");
+  git("fetch", "-q", "--depth", "1", "https://github.com/migadu/alps", pinnedRef());
+  git("checkout", "-q", "FETCH_HEAD");
+  return dir;
+};
+
+// ALPS_DIR names a checkout of the pinned ref; without it the ref is fetched. Returns
+// null, so the caller can skip, when a developer is offline.
+export const pinnedTree = () => {
+  if (process.env.ALPS_DIR) return process.env.ALPS_DIR;
+  try {
+    return fetchPinned();
+  } catch (error) {
+    if (process.env.CI) throw error;
+    return null;
+  }
+};
+
+export const SKIP_MESSAGE = "no pinned Alps tree: set ALPS_DIR to a checkout of the alps_ref in variables.tf, or allow network access";
+
+export const copyTree = (pristine) => {
+  const dir = mkdtempSync(join(tmpdir(), "alps-copy-"));
+  cpSync(join(pristine, "frontend"), join(dir, "frontend"), {
+    recursive: true,
+    filter: (path) => !path.includes("node_modules"),
+  });
+  return dir;
+};
+
+export const writeInputs = (overrides = {}) => {
+  const dir = mkdtempSync(join(tmpdir(), "alps-inputs-"));
+  const files = { "theme.css": "", "icon.svg": "", ...overrides };
+  files["settings.json"] ??= JSON.stringify(SETTINGS);
+  for (const [name, content] of Object.entries(files)) writeFileSync(join(dir, name), content);
+  return dir;
+};
+
+export const runPatch = (name, alpsDir, inputsDir) =>
+  spawnSync("node", [join(BUILD_DIR, name), alpsDir, inputsDir], { encoding: "utf8" });
+
+export const read = (alpsDir, relPath) => readFileSync(join(alpsDir, relPath), "utf8");
+export const write = (alpsDir, relPath, text) => writeFileSync(join(alpsDir, relPath), text);
+
+export const snapshot = (dir) => {
+  const hashes = {};
+  const walk = (current) => {
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      const path = join(current, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else hashes[relative(dir, path)] = createHash("sha1").update(readFileSync(path)).digest("hex");
+    }
+  };
+  walk(dir);
+  return hashes;
+};
+
+export const ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><title>x</title><defs><linearGradient id="g"><stop offset="0" stop-color="#000"/></linearGradient></defs><rect width="32" height="32" fill="url(#g)"/></svg>`;
+

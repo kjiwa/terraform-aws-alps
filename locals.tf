@@ -29,9 +29,10 @@ locals {
       "theme.css" = var.theme_css == null ? "" : var.theme_css
       "icon.svg"  = var.icon_svg == null ? "" : var.icon_svg
       "settings.json" = jsonencode({
-        title    = var.title
-        alps_ref = var.alps_ref
-        host     = var.host
+        title      = var.title
+        alps_ref   = var.alps_ref
+        host       = var.host
+        portal_url = var.portal_url
       })
     },
   )
