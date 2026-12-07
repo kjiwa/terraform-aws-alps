@@ -2,6 +2,19 @@
 
 All notable changes are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and the project follows [Semantic Versioning](https://semver.org/). Until 1.0.0, a minor release may include breaking changes.
 
+## [0.5.0] - 2026-12-07
+
+### Added
+
+- Input `suite` (`name`, `url`, `apps`) makes the webmail one app of a suite. The header carries the suite's mark, name and app switcher, the tab is titled `<title> - <name>`, the sign-in cards sit under the same bar, and Sign Out goes to `<url>#/sign-out`. An idle sign-out still shows the "Signed out" card. `settings.json` takes the same `suite`.
+- Input `fonts` (`family`, `weight`, `woff2_base64`): the webmail serves each from `/fonts/` and declares it. `settings.json` takes `fonts` with the file name to serve each as.
+
+### Changed
+
+- The sign-in bridge's failure and not-found pages are styled cards that follow `theme_css`, `suite` and `fonts`. Their content security policy allows that one stylesheet by hash, and images and fonts from the webmail's own host.
+- With `--on-accent` in `theme.css`, every control filled with the accent uses it for its text, including the calendar, tasks and thread counts.
+- `icon_svg` is refused when it holds a script, a `foreignObject` or an event handler, and `theme_css` when it holds a closing tag.
+
 ## [0.4.0] - 2026-12-06
 
 ### Added

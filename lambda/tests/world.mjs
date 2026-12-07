@@ -93,6 +93,7 @@ export function createWorld(overrides = {}) {
     now: () => NOW,
     random: world.random,
     env: world.env,
+    brand: world.brand,
     log: (line) => world.logs.push(line),
   });
   return world;

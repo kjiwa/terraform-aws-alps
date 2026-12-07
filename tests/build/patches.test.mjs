@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  addPlugins, copyTree, ICON_SVG, pinnedTree, read, runPatch, SETTINGS, SKIP_MESSAGE, snapshot, writeInputs, write,
+  addPlugins, copyTree, ICON_SVG, pinnedTree, read, runPatch, SETTINGS, SKIP_MESSAGE, snapshot, SUITE, writeInputs,
+  write,
 } from "./tree.mjs";
 
 const PATCHES = ["patch-10-theme.mjs", "patch-20-paths.mjs", "patch-30-sso.mjs"];
@@ -301,9 +302,9 @@ describe("patch-10-theme.mjs optional inputs", { skip: skip() }, () => {
     assert.match(result.stderr, /login-page\.ts: .*alps-auth-card.*found 0/);
   });
 
-  test("without login_title the sign-in card is untouched", () => {
+  test("without login_title the sign-in card takes no title", () => {
     const { tree } = patched(["patch-10-theme.mjs"]);
-    assert.equal(read(tree, LOGIN), read(pristine, LOGIN));
+    assert.doesNotMatch(read(tree, LOGIN), /title="Test Mail"/);
   });
 });
 
@@ -407,5 +408,187 @@ describe("patch-40-plugins.mjs", { skip: skip() }, () => {
     const result = runPatch("patch-40-plugins.mjs", copyTree(pristine), inputs);
     assert.equal(result.status, 1);
     assert.match(result.stderr, /Bad-Name/);
+  });
+});
+
+const APP_HEADER = "frontend/src/components/app-header.ts";
+const ALPS_HEADER = "frontend/src/components/alps-header.ts";
+const AUTH_CARD = "frontend/src/components/alps-auth-card.ts";
+const LOGIN_PAGE = "frontend/src/pages/login-page.ts";
+const SUITE_CONFIG = "frontend/src/components/suite-config.ts";
+const suiteSettings = (extra = {}) => ({ "settings.json": JSON.stringify({ ...SETTINGS, suite: SUITE, ...extra }) });
+const suiteConfig = (tree) => JSON.parse(read(tree, SUITE_CONFIG).match(/export const SUITE = (\{[\s\S]*\});/)[1]);
+
+describe("patch-10-theme.mjs with a suite", { skip: skip() }, () => {
+  const PATCH = ["patch-10-theme.mjs"];
+
+  test("lists Home first, keeps the apps' order and marks the app named like the title", () => {
+    const { tree } = patched(PATCH, suiteSettings());
+    const config = suiteConfig(tree);
+    assert.equal(config.name, "Example Suite");
+    assert.equal(config.url, SUITE.url);
+    assert.equal(config.label, "Test Mail");
+    assert.deepEqual(config.links.map((link) => [link.name, link.current]), [["Home", false], ["Docs", false], ["Test Mail", true]]);
+  });
+
+  test("labels the switcher Apps when no app is named like the title", () => {
+    const { tree } = patched(PATCH, suiteSettings({ title: "Elsewhere" }));
+    assert.equal(suiteConfig(tree).label, "Apps");
+  });
+
+  test("puts the suite bar in the header's logo slot, on every width", () => {
+    const { tree } = patched(PATCH, suiteSettings());
+    const header = read(tree, APP_HEADER);
+    assert.match(header, /<alps-suite-bar crowded><\/alps-suite-bar>\s*\$\{!this\.isMobile/);
+    assert.doesNotMatch(header, /<div class="logo"/);
+    assert.match(read(tree, ALPS_HEADER), /`, suiteHeaderStyles\];/);
+    assert.match(read(tree, "frontend/src/components/suite-header-styles.ts"), /height: calc\(3\.5rem \+ 1px\);/);
+    assert.ok(existsSync(join(tree, "frontend/src/components/alps-suite-bar.ts")));
+  });
+
+  test("puts the suite bar above the sign-in card", () => {
+    const { tree } = patched(PATCH, suiteSettings());
+    assert.match(read(tree, AUTH_CARD), /<header class="suite-header"><alps-suite-bar><\/alps-suite-bar><\/header>/);
+    assert.match(read(tree, LOGIN_PAGE), /title="Test Mail"/);
+  });
+
+  test("names the suite in the tab title and the title in the noscript text", () => {
+    const { tree } = patched(PATCH, suiteSettings());
+    const html = read(tree, "frontend/index.html");
+    assert.match(html, /<title>Test Mail - Example Suite<\/title>/);
+    assert.match(html, /Test Mail requires JavaScript/);
+    assert.doesNotMatch(html, /Alps Webmail/);
+  });
+
+  test("leaves the header, the card and the page text alone without a suite", () => {
+    const { tree } = patched(PATCH, { "settings.json": JSON.stringify({ ...SETTINGS, suite: null, fonts: [] }) });
+    for (const file of [ALPS_HEADER, AUTH_CARD, LOGIN_PAGE]) assert.equal(read(tree, file), read(pristine, file));
+    assert.match(read(tree, "frontend/index.html"), /Alps Webmail requires JavaScript/);
+    assert.ok(!existsSync(join(tree, SUITE_CONFIG)));
+    assert.ok(!existsSync(join(tree, "frontend/public/fonts")));
+  });
+
+  test("fails cleanly when run twice", () => {
+    const { tree, inputsDir } = patched(PATCH, suiteSettings());
+    const again = runPatch(PATCH[0], tree, inputsDir);
+    assert.equal(again.status, 1);
+    assert.match(again.stderr, /expected exactly one match|file not found/);
+  });
+
+  for (const [file, mutate] of [
+    [APP_HEADER, (t) => t.replace("${renderLogo()}", "")],
+    [ALPS_HEADER, (t) => t.replace('::slotted([slot="center"])', "::slotted(.center)")],
+    [AUTH_CARD, (t) => t.replace('<div class="card">', '<div class="panel">')],
+    ["frontend/index.html", (t) => t.replace("Alps Webmail requires", "Webmail requires")],
+  ]) {
+    test(`fails when ${file} lost an anchor`, () => {
+      const tree = copyTree(pristine);
+      const text = read(tree, file);
+      assert.notEqual(mutate(text), text);
+      write(tree, file, mutate(text));
+      const result = runPatch(PATCH[0], tree, writeInputs(suiteSettings()));
+      assert.equal(result.status, 1);
+      assert.ok(result.stderr.includes(file), result.stderr);
+    });
+  }
+
+  for (const [label, suite] of [
+    ["a script URL", { ...SUITE, url: "javascript:alert(1)" }],
+    ["a protocol-relative app URL", { ...SUITE, apps: [{ name: "Docs", url: "//evil.example.test/" }] }],
+    ["a missing name", { ...SUITE, name: "" }],
+  ]) {
+    test(`rejects ${label}`, () => {
+      const result = runPatch(PATCH[0], copyTree(pristine), writeInputs(suiteSettings({ suite })));
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /^patch-10-theme: settings\.json: suite/m);
+    });
+  }
+});
+
+describe("patch-10-theme.mjs with fonts in the settings", { skip: skip() }, () => {
+  const FONT = { family: "Test Mono", weight: 700, file: "test-mono-700.woff2", woff2_base64: Buffer.from([0, 255, 128, 7]).toString("base64") };
+  const settings = (font) => ({ "settings.json": JSON.stringify({ ...SETTINGS, fonts: [font] }) });
+
+  test("decodes each font into public/fonts and declares it with font-display swap", () => {
+    const { tree } = patched(["patch-10-theme.mjs"], settings(FONT));
+    assert.deepEqual([...readFileSync(join(tree, "frontend/public/fonts", FONT.file))], [0, 255, 128, 7]);
+    assert.match(
+      read(tree, "frontend/src/index.css"),
+      /^@font-face \{ font-family: "Test Mono"; font-weight: 700; font-display: swap; src: url\("\/fonts\/test-mono-700\.woff2"\) format\("woff2"\); \}\n/,
+    );
+  });
+
+  for (const [label, font] of [
+    ["a family that breaks out of the rule", { ...FONT, family: 'x"; } body {' }],
+    ["a file outside fonts/", { ...FONT, file: "../x.woff2" }],
+    ["a weight that is not a number", { ...FONT, weight: "700; }" }],
+  ]) {
+    test(`rejects ${label}`, () => {
+      const result = runPatch("patch-10-theme.mjs", copyTree(pristine), writeInputs(settings(font)));
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /^patch-10-theme: settings\.json: fonts/m);
+    });
+  }
+});
+
+// Every literal white left in the sources, which must each sit on a fill that is not the accent.
+const WHITE_ON_OTHER_FILLS = {
+  "frontend/src/components/alps-avatar.ts": 1,
+  "frontend/src/components/message-reader.ts": 1,
+  "frontend/src/components/ui-modal.ts": 1,
+  "frontend/src/components/user-profile-menu.ts": 1,
+  "plugins/caldav/frontend/calendar-mini-month.ts": 1,
+  "plugins/caldav/frontend/calendar-month-view.ts": 1,
+  "plugins/caldav/frontend/calendar-time-grid.ts": 2,
+};
+
+const whiteText = (tree) => {
+  const found = {};
+  for (const root of ["frontend/src", "plugins"]) {
+    for (const file of readdirSync(join(tree, root), { recursive: true })) {
+      if (!file.endsWith(".ts") && !file.endsWith(".css")) continue;
+      const path = `${root}/${file}`;
+      const count = read(tree, path).match(/(?<![-\w])color:\s*(#fff(fff)?|white)\b/g)?.length ?? 0;
+      if (count > 0) found[path] = count;
+    }
+  }
+  return found;
+};
+
+describe("text on the accent", { skip: skip() }, () => {
+  test("takes --on-accent wherever the fill is the accent", () => {
+    const { tree } = patched(["patch-10-theme.mjs"]);
+    assert.deepEqual(whiteText(tree), WHITE_ON_OTHER_FILLS);
+    assert.match(read(tree, "plugins/caldav/frontend/calendar-time-grid.ts"), /\.time-event \{[^}]*background-color: var\(--accent-fill, #2563eb\);\s*color: var\(--on-accent, #ffffff\);/);
+  });
+
+  test("is left white when the theme names no on-accent", () => {
+    const { tree } = patched(["patch-10-theme.mjs"], {});
+    assert.deepEqual(whiteText(tree), whiteText(pristine));
+  });
+});
+
+describe("patch-30-sso.mjs with a suite", { skip: skip() }, () => {
+  const PATCHES_10_30 = ["patch-10-theme.mjs", "patch-30-sso.mjs"];
+
+  test("a deliberate sign-out goes to the suite's sign-out", () => {
+    const { tree } = patched(PATCHES_10_30, suiteSettings());
+    const header = read(tree, ALPS_HEADER);
+    assert.match(header, /takeLoginNotice\(\);\s*window\.location\.replace\("https:\/\/portal\.example\.test\/#\/sign-out"\);/);
+    assert.doesNotMatch(header, /window\.location\.hash = '#\/login'/);
+  });
+
+  test("an idle sign-out keeps the card, with the reason and the way back", () => {
+    const { tree } = patched(PATCHES_10_30, suiteSettings({ suite: { ...SUITE, url: "https://home.example.test/" } }));
+    const login = read(tree, LOGIN_PAGE);
+    assert.match(login, /title="Signed out"\s+subtitle=\$\{this\.i18nStore\?\.t\(`login\.\$\{this\.notice\}`\)/);
+    assert.match(login, /href="\/sso\/start">Sign in again</);
+    assert.match(login, /const SSO_PORTAL_URL = "https:\/\/home\.example\.test\/";/);
+    assert.match(login, /'inactivitySignedOut'/);
+  });
+
+  test("without a suite the header keeps its own sign-out", () => {
+    const { tree } = patched(["patch-30-sso.mjs"]);
+    assert.equal(read(tree, ALPS_HEADER), read(pristine, ALPS_HEADER));
   });
 });

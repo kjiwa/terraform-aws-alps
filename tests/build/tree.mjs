@@ -9,6 +9,15 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 export const BUILD_DIR = join(root, "build");
 
+export const SUITE = {
+  name: "Example Suite",
+  url: "https://portal.example.test/",
+  apps: [
+    { name: "Docs", url: "https://docs.example.test/" },
+    { name: "Test Mail", url: "https://mail.example.test/" },
+  ],
+};
+
 export const SETTINGS = {
   title: "Test Mail",
   alps_ref: "0".repeat(40),
@@ -48,6 +57,7 @@ export const copyTree = (pristine) => {
     recursive: true,
     filter: (path) => !path.includes("node_modules"),
   });
+  cpSync(join(pristine, "plugins"), join(dir, "plugins"), { recursive: true });
   mkdirSync(join(dir, "cmd/alps"), { recursive: true });
   cpSync(join(pristine, "cmd/alps/plugins.go"), join(dir, "cmd/alps/plugins.go"));
   return dir;
@@ -58,6 +68,7 @@ export const writeInputs = (overrides = {}) => {
   const files = { "theme.css": "", "icon.svg": "", ...overrides };
   files["settings.json"] ??= JSON.stringify(SETTINGS);
   for (const [name, content] of Object.entries(files)) writeFileSync(join(dir, name), content);
+  cpSync(join(BUILD_DIR, "suite"), join(dir, "suite"), { recursive: true });
   return dir;
 };
 

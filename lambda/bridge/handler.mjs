@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { readFileSync } from "node:fs";
 
-import { CLEARED_FLOW_COOKIE, failurePage, flowCookie, notFoundPage, readFlowCookie, redirect } from "./http.mjs";
+import { CLEARED_FLOW_COOKIE, createPages, flowCookie, readFlowCookie, redirect } from "./http.mjs";
 
 const HANDLE = /^[a-z][a-z0-9-]{0,30}$/;
 const TIMEOUT_MS = 10_000;
@@ -44,7 +45,8 @@ function handleFrom(claims, env, nowSeconds) {
   return handle;
 }
 
-export function createHandler({ fetch, ssm, cognito, now, random, env, log = console.log }) {
+export function createHandler({ fetch, ssm, cognito, now, random, env, brand = {}, log = console.log }) {
+  const pages = createPages(brand, env.PORTAL_URL);
   const callbackUri = `https://${env.HOST}/sso/callback`;
   let secret;
 
@@ -167,11 +169,11 @@ export function createHandler({ fetch, ssm, cognito, now, random, env, log = con
       if (method === "GET" && event.rawPath === "/sso/callback") {
         return await callback(event);
       }
-      return notFoundPage(env.PORTAL_URL);
+      return pages.notFound();
     } catch (error) {
       const failure = error instanceof Failure ? error : new Failure("internal", 500);
       log(JSON.stringify({ code: failure.code }));
-      return failurePage(failure.status, env.PORTAL_URL);
+      return pages.failure(failure.status);
     }
   };
 }
@@ -197,6 +199,7 @@ async function buildHandler() {
     now: Date.now,
     random: randomBytes,
     env: process.env,
+    brand: JSON.parse(readFileSync(new URL("./brand.json", import.meta.url), "utf8")),
   });
 }
 

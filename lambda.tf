@@ -46,8 +46,15 @@ resource "aws_lambda_function" "this" {
 
 data "archive_file" "bridge" {
   type        = "zip"
-  source_dir  = "${path.module}/lambda/bridge"
   output_path = "${path.module}/.terraform/bridge.zip"
+
+  dynamic "source" {
+    for_each = local.bridge_files
+    content {
+      filename = source.key
+      content  = source.value
+    }
+  }
 }
 
 resource "aws_lambda_function" "bridge" {

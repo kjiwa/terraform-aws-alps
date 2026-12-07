@@ -1,4 +1,4 @@
-// Applies the site's design tokens, title and icon to a checked-out Alps tree.
+// Applies the site's design tokens, title, icon, fonts and suite bar to a checked-out Alps tree.
 //
 // theme.css is the portal's token file: custom properties on :root named bg, surface,
 // text, muted, border, accent, on-accent and focus, each a colour or
@@ -10,11 +10,17 @@
 // directory in the inputs, the file's @font-face rules are served from it. Anything else in
 // the file is ignored. settings.json's login_title puts the title on the sign-in card.
 //
+// settings.json's fonts are {family, weight, file, woff2_base64}: each is served as
+// /fonts/<file> and declared here. Its suite, {name, url, apps: [{name, url}]}, makes the
+// header the suite's bar, titles the tab "<title> - <name>" and shows the sign-in card
+// under the same bar.
+//
 // Alps sets its colours as inline styles from THEME_BUNDLES at runtime, which beat any
 // stylesheet, so the bundles are edited rather than overridden.
-import { copyFileSync, existsSync, mkdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { escapeText, PatchError, readInput, readSettings, remove, replaceOnce, rewrite, run } from "./lib/edit.mjs";
+import { patchSuite, readSuite } from "./lib/suite.mjs";
 
 const COLOR_TOKENS = ["bg", "surface", "text", "muted", "border", "accent", "on-accent", "focus"];
 const FONT_TOKENS = { "font-body": "--font-base", "font-display": "--font-heading" };
@@ -38,6 +44,41 @@ const STOCK_ICON_LINKS = `  <link rel="icon" type="image/png" href="/favicon-96x
   <link rel="shortcut icon" href="/favicon.ico" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
   <link rel="manifest" href="/site.webmanifest" />`;
+
+// Every other rule that writes white on the accent fill, as [file, text, replacement].
+const ON_ACCENT_RULES = [
+  [
+    "frontend/src/components/message-list.ts",
+    "background: var(--accent-fill, #eab308);\n      color: #fff;",
+    "background: var(--accent-fill, #eab308);\n      color: var(--on-accent, #ffffff);",
+  ],
+  [
+    "frontend/src/pages/login-page.ts",
+    "background-color: var(--accent-fill, #3b82f6);\n      color: #ffffff;",
+    "background-color: var(--accent-fill, #3b82f6);\n      color: var(--on-accent, #ffffff);",
+  ],
+  [
+    "plugins/caldav/frontend/calendar-month-view.ts",
+    "background-color: var(--accent-fill, #2563eb);\n            color: #ffffff;",
+    "background-color: var(--accent-fill, #2563eb);\n            color: var(--on-accent, #ffffff);",
+  ],
+  // Stock blue until hovered, which no one colour of text suits once the accent differs.
+  [
+    "plugins/caldav/frontend/calendar-time-grid.ts",
+    "background-color: rgba(37, 99, 235, 0.9);\n            color: #ffffff;",
+    "background-color: var(--accent-fill, #2563eb);\n            color: var(--on-accent, #ffffff);",
+  ],
+  [
+    "plugins/caldav/frontend/calendar-time-grid.ts",
+    ".time-event:hover {\n            background-color: var(--accent-fill, #2563eb);",
+    ".time-event:hover {\n            background-color: color-mix(in srgb, var(--accent-fill, #2563eb) 85%, var(--text-primary, #111827));",
+  ],
+  [
+    "plugins/caldav/frontend/tasks-list.ts",
+    "background: transparent;\n            color: #fff;",
+    "background: transparent;\n            color: var(--on-accent, #ffffff);",
+  ],
+];
 
 const withoutComments = (css) => css.replace(/\/\*[\s\S]*?\*\//g, "");
 
@@ -167,6 +208,9 @@ const patchBundles = (alpsDir, { light, dark }) => {
         `:host([variant="primary"]) button {\n      background-color: var(--accent-fill, #3b82f6);\n      color: var(--on-accent, #ffffff);`,
       ),
     );
+    for (const [file, anchor, replacement] of ON_ACCENT_RULES) {
+      rewrite(alpsDir, file, (text) => replaceOnce(text, anchor, replacement));
+    }
   }
   if (light.focus || dark.focus) {
     rewrite(alpsDir, "frontend/src/components/alps-button.ts", (text) =>
@@ -214,8 +258,29 @@ const patchFontFaces = (alpsDir, inputsDir, css) => {
   rewrite(alpsDir, "frontend/src/index.css", (text) => `${faces}\n${text}`);
 };
 
+const checkedFont = (font) => {
+  const valid =
+    typeof font?.family === "string" &&
+    /^[A-Za-z0-9 ._-]{1,40}$/.test(font.family) &&
+    Number.isInteger(font.weight) &&
+    /^[a-z0-9._-]+\.woff2$/.test(font.file) &&
+    typeof font.woff2_base64 === "string";
+  if (!valid) throw new PatchError("settings.json: fonts need a family, a numeric weight, a .woff2 file name and woff2_base64");
+  return font;
+};
+
+const patchSettingsFonts = (alpsDir, fonts) => {
+  if (fonts.length === 0) return;
+  mkdirSync(join(alpsDir, "frontend/public/fonts"), { recursive: true });
+  const faces = fonts.map(checkedFont).map(({ family, weight, file, woff2_base64: bytes }) => {
+    writeFileSync(join(alpsDir, "frontend/public/fonts", file), Buffer.from(bytes, "base64"));
+    return `@font-face { font-family: "${family}"; font-weight: ${weight}; font-display: swap; src: url("/fonts/${file}") format("woff2"); }`;
+  });
+  rewrite(alpsDir, "frontend/src/index.css", (text) => `${faces.join("\n")}\n${text}`);
+};
+
 const iconParts = (svg) => {
-  if (/<script|<foreignObject|\son\w+\s*=/i.test(svg)) throw new PatchError("icon.svg: scripts are not allowed");
+  if (/<([\w.-]+:)?(script|foreignObject)|javascript:|\son\w+\s*=/i.test(svg)) throw new PatchError("icon.svg: scripts are not allowed");
   const open = svg.match(/<svg\b([^>]*)>/);
   if (!open) throw new PatchError("icon.svg: no <svg> element");
   const box = open[1].match(/viewBox="([^"]+)"/)?.[1];
@@ -284,18 +349,23 @@ const patchLoginTitle = (alpsDir, title) => {
   );
 };
 
-const patchTitle = (alpsDir, title, scheme) => {
-  const escaped = escapeText(title);
+const patchTitle = (alpsDir, pageTitle, scheme) => {
   rewrite(alpsDir, "frontend/index.html", (text) =>
-    replaceOnce(text, "<title>Webmail</title>", `<title>${escaped}</title>${themeColorMetas(scheme)}`),
+    replaceOnce(text, "<title>Webmail</title>", `<title>${escapeText(pageTitle)}</title>${themeColorMetas(scheme)}`),
   );
+};
+
+// Without a suite the logo alone names the product.
+const patchLogoTitle = (alpsDir, title) => {
   rewrite(alpsDir, "frontend/src/components/app-header.ts", (text) =>
-    replaceOnce(text, '<div class="logo">', `<div class="logo" title="${escaped}">`),
+    replaceOnce(text, '<div class="logo">', `<div class="logo" title="${escapeText(title)}">`),
   );
 };
 
 run("patch-10-theme", (alpsDir, inputsDir) => {
-  const { title, login_title: loginTitle } = readSettings(inputsDir);
+  const settings = readSettings(inputsDir);
+  const { title, login_title: loginTitle, fonts = [] } = settings;
+  const suite = readSuite(settings);
   const css = readInput(inputsDir, "theme.css");
   const tokens = rootTokens(css);
   const scheme = themes(tokens);
@@ -304,7 +374,10 @@ run("patch-10-theme", (alpsDir, inputsDir) => {
     patchFonts(alpsDir, tokens);
   }
   patchFontFaces(alpsDir, inputsDir, css);
+  patchSettingsFonts(alpsDir, fonts);
   if (readInput(inputsDir, "icon.svg").trim() !== "") patchIcon(alpsDir, inputsDir);
-  patchTitle(alpsDir, title, scheme);
-  if (loginTitle === true) patchLoginTitle(alpsDir, title);
+  patchTitle(alpsDir, suite ? `${title} - ${suite.name}` : title, scheme);
+  if (suite) patchSuite(alpsDir, inputsDir, suite, title, escapeText(title));
+  else patchLogoTitle(alpsDir, title);
+  if (loginTitle === true || suite) patchLoginTitle(alpsDir, title);
 });

@@ -21,6 +21,26 @@ locals {
   # Plugins shipped under build/plugins and added to the Alps tree by patch-40-plugins.mjs.
   extra_plugins = var.dmarc_reports ? ["dmarc"] : []
 
+  # Each font with the name the webmail serves it as, under /fonts/.
+  fonts = [
+    for font in var.fonts : merge(font, {
+      file = "${replace(lower(font.family), "/[^a-z0-9]+/", "-")}-${font.weight}.woff2"
+    })
+  ]
+
+  # The bridge's zip: its code, and what its pages share with the webmail.
+  bridge_files = merge(
+    { for file in fileset("${path.module}/lambda/bridge", "**") : file => file("${path.module}/lambda/bridge/${file}") },
+    {
+      "brand.json" = jsonencode({
+        title     = var.title
+        suite     = var.suite
+        theme_css = var.theme_css
+        fonts     = [for font in local.fonts : { family = font.family, weight = font.weight, file = font.file }]
+      })
+    },
+  )
+
   bridge_function_name = "${var.name}-sso"
   build_project_name   = "${var.name}-build"
   inputs_prefix        = "inputs"
@@ -41,6 +61,8 @@ locals {
         alps_ref   = var.alps_ref
         host       = var.host
         portal_url = var.portal_url
+        suite      = var.suite
+        fonts      = local.fonts
       })
     },
   )
