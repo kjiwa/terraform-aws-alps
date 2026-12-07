@@ -106,7 +106,9 @@ export const suiteLoginStyles = css`
     background: color-mix(in srgb, var(--accent-fill, #2563eb) 85%, var(--text-primary, #111827));
   }
 
+  /* The link's 44px target already pads the card's lower edge. */
   .sso-actions .sso-secondary {
+    margin-bottom: -0.5rem;
     align-self: flex-start;
     padding: 0;
     border: 0;
