@@ -115,8 +115,8 @@ variable "portal_url" {
   type        = string
 
   validation {
-    condition     = startswith(var.portal_url, "https://")
-    error_message = "The portal URL must be an https:// URL."
+    condition     = can(regex("^https://[^\\s'\"`<>\\\\]+$", var.portal_url))
+    error_message = "The portal URL must be an https:// URL without spaces, quotes, angle brackets or backslashes, because the build writes it into the sign-out page."
   }
 }
 

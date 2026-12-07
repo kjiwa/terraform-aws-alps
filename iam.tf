@@ -61,7 +61,7 @@ data "aws_iam_policy_document" "bridge" {
     effect  = "Allow"
     actions = ["cognito-idp:DescribeUserPoolClient"]
     resources = [
-      "arn:aws:cognito-idp:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:userpool/${var.oidc.user_pool_id}",
+      "arn:aws:cognito-idp:${split("_", var.oidc.user_pool_id)[0]}:${data.aws_caller_identity.current.account_id}:userpool/${var.oidc.user_pool_id}",
     ]
   }
 }
@@ -110,11 +110,11 @@ data "aws_iam_policy_document" "build" {
     resources = [aws_s3_bucket.this.arn]
   }
 
-  # GetFunction serves `aws lambda wait function-updated`.
+  # GetFunctionConfiguration serves `aws lambda wait function-updated`.
   statement {
     sid       = "DeployAlps"
     effect    = "Allow"
-    actions   = ["lambda:UpdateFunctionCode", "lambda:GetFunction"]
+    actions   = ["lambda:UpdateFunctionCode", "lambda:GetFunctionConfiguration"]
     resources = [aws_lambda_function.this.arn]
   }
 }

@@ -52,7 +52,7 @@ _sha256_of() {
 
 # Prints the path of the pinned terraform-docs binary, downloading it if absent.
 _ensure_terraform_docs() {
-  _ensure_dir="${XDG_CACHE_HOME:-$HOME/.cache}/keel/terraform-docs-$TERRAFORM_DOCS_VERSION"
+  _ensure_dir="${XDG_CACHE_HOME:-$HOME/.cache}/terraform-aws-alps/terraform-docs-$TERRAFORM_DOCS_VERSION"
   _ensure_bin="$_ensure_dir/terraform-docs"
   if [ ! -x "$_ensure_bin" ]; then
     require curl tar

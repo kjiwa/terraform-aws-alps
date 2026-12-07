@@ -199,7 +199,7 @@ run "build_role_is_limited_to_one_function" {
   command = plan
 
   assert {
-    condition     = one([for s in data.aws_iam_policy_document.build.statement : s if s.sid == "DeployAlps"]).actions == toset(["lambda:UpdateFunctionCode", "lambda:GetFunction"])
+    condition     = one([for s in data.aws_iam_policy_document.build.statement : s if s.sid == "DeployAlps"]).actions == toset(["lambda:UpdateFunctionCode", "lambda:GetFunctionConfiguration"])
     error_message = "The build role may update and read only the Alps function."
   }
 
@@ -382,4 +382,14 @@ run "rejects_zero_throttle" {
   }
 
   expect_failures = [var.throttle]
+}
+
+run "rejects_portal_url_the_build_cannot_embed" {
+  command = plan
+
+  variables {
+    portal_url = "https://portal.example.test/a b"
+  }
+
+  expect_failures = [var.portal_url]
 }
