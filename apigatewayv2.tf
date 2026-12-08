@@ -19,7 +19,7 @@ resource "aws_apigatewayv2_integration" "this" {
   response_parameters {
     status_code = 200
     mappings = {
-      "overwrite:header.strict-transport-security" = "max-age=31536000"
+      "overwrite:header.strict-transport-security" = "max-age=63072000; includeSubDomains"
     }
   }
 }

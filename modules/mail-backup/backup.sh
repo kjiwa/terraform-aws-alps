@@ -1,9 +1,40 @@
 #!/bin/sh
-# Pulls each address in MAILBOXES into ARCHIVE_BUCKET with the channels in
-# ~/.mbsyncrc. Run by buildspec.yml.
+# Pulls the mailbox of each password parameter under PASSWORD_PARAMETER_PREFIX
+# into ARCHIVE_BUCKET. Run by buildspec.yml.
 set -eu
 
 readonly MAIL_DIR="$HOME/mail-backup"
+readonly MBSYNCRC="$HOME/.mbsyncrc"
+
+SCRIPT_DIR="$(
+  unset CDPATH
+  cd -- "$(dirname -- "$0")" && pwd
+)"
+readonly SCRIPT_DIR
+# shellcheck source=mbsyncrc.sh
+. "$SCRIPT_DIR/mbsyncrc.sh"
+
+_require_environment() {
+  if [ -z "${ARCHIVE_BUCKET:-}" ] || [ -z "${PASSWORD_PARAMETER_PREFIX:-}" ] ||
+    [ -z "${MAIL_DOMAIN:-}" ] || [ -z "${IMAP_HOST:-}" ] || [ -z "${AWS_REGION:-}" ]; then
+    printf 'ARCHIVE_BUCKET, PASSWORD_PARAMETER_PREFIX, MAIL_DOMAIN, IMAP_HOST and AWS_REGION are required\n' >&2
+    return 1
+  fi
+}
+
+# Prints the handle of each parameter that names a mailbox.
+_list_handles() {
+  _list_handles_names="$(aws ssm get-parameters-by-path --path "$PASSWORD_PARAMETER_PREFIX" \
+    --query 'Parameters[].Name' --output text)" || return 1
+  for _list_handles_name in $_list_handles_names; do
+    # The handle becomes a directory, a channel and part of the password command.
+    if is_mailbox_handle "${_list_handles_name##*/}"; then
+      printf '%s\n' "${_list_handles_name##*/}"
+    else
+      printf 'skipping %s: not a mailbox handle\n' "$_list_handles_name" >&2
+    fi
+  done
+}
 
 # A failed download returns before the upload, whose --delete would otherwise
 # remove archived mail that never arrived here. A failed mbsync still uploads, so
@@ -30,20 +61,30 @@ _upload() {
     --exclude '*' --include '*.mbsyncstate*' --include '*.uidvalidity'
 }
 
-main() {
-  if [ -z "${ARCHIVE_BUCKET:-}" ] || [ -z "${MAILBOXES:-}" ]; then
-    printf 'ARCHIVE_BUCKET and MAILBOXES are required\n' >&2
-    return 1
-  fi
-  _main_failed=0
-  # One broken mailbox must not stop the others.
-  for _main_address in $MAILBOXES; do
-    if ! _backup_mailbox "$_main_address"; then
-      printf 'backup failed: %s\n' "$_main_address" >&2
-      _main_failed=1
+# One broken mailbox must not stop the others.
+_backup_all() {
+  _backup_all_status=0
+  for _backup_all_handle in "$@"; do
+    if ! _backup_mailbox "$_backup_all_handle@$MAIL_DOMAIN"; then
+      printf 'backup failed: %s\n' "$_backup_all_handle@$MAIL_DOMAIN" >&2
+      _backup_all_status=1
     fi
   done
-  return "$_main_failed"
+  return "$_backup_all_status"
+}
+
+main() {
+  _require_environment
+  _main_handles="$(_list_handles)"
+  if [ -z "$_main_handles" ]; then
+    printf 'no mailboxes under %s\n' "$PASSWORD_PARAMETER_PREFIX" >&2
+    return 1
+  fi
+  # shellcheck disable=SC2086 # one handle per word
+  print_mbsyncrc "$IMAP_HOST" "$AWS_REGION" "$PASSWORD_PARAMETER_PREFIX" "$MAIL_DOMAIN" \
+    $_main_handles >"$MBSYNCRC"
+  # shellcheck disable=SC2086 # one handle per word
+  _backup_all $_main_handles
 }
 
 main "$@"

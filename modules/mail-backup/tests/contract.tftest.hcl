@@ -14,18 +14,16 @@ mock_provider "aws" {
 }
 
 variables {
-  mailboxes = {
-    "first@example.test"  = "/example/mail/first"
-    "second@example.test" = "/example/mail/second"
-  }
+  password_parameter_prefix = "/example/mail"
+  mail_domain               = "example.test"
 }
 
 run "one_build_pulls_every_mailbox_daily" {
   command = plan
 
   assert {
-    condition     = one([for v in aws_codebuild_project.this.environment[0].environment_variable : v.value if v.name == "MAILBOXES"]) == "first@example.test second@example.test"
-    error_message = "The build must receive every address."
+    condition     = tomap({ for v in aws_codebuild_project.this.environment[0].environment_variable : v.name => v.value if v.name != "ARCHIVE_BUCKET" }) == tomap({ PASSWORD_PARAMETER_PREFIX = "/example/mail", MAIL_DOMAIN = "example.test", IMAP_HOST = "imap.migadu.com" })
+    error_message = "The build must receive where to find the mailboxes, not a list of them."
   }
 
   assert {
@@ -44,22 +42,31 @@ run "one_build_pulls_every_mailbox_daily" {
   }
 }
 
-run "mbsyncrc_reads_each_password_from_its_parameter" {
+run "the_build_reads_only_under_the_prefix" {
   command = plan
 
   assert {
-    condition     = strcontains(aws_s3_object.mbsyncrc.content, "Host imap.migadu.com\nUser second@example.test\nPassCmd \"aws ssm get-parameter --region ca-central-1 --with-decryption --name /example/mail/second --query")
-    error_message = "Each account must read its own parameter."
+    condition     = one([for s in data.aws_iam_policy_document.this.statement : s.resources if contains(s.actions, "ssm:GetParametersByPath")]) == toset(["arn:aws:ssm:ca-central-1:mock-account:parameter/example/mail"])
+    error_message = "The build may list only the prefix."
   }
 
   assert {
-    condition     = alltrue([for address in keys(var.mailboxes) : strcontains(aws_s3_object.mbsyncrc.content, "Channel backup-${address}\n") && strcontains(aws_s3_object.mbsyncrc.content, "Channel restore-${address}\n")])
-    error_message = "Each mailbox needs a backup and a restore channel."
+    condition     = one([for s in data.aws_iam_policy_document.this.statement : s.resources if contains(s.actions, "ssm:GetParameter")]) == toset(["arn:aws:ssm:ca-central-1:mock-account:parameter/example/mail/*"])
+    error_message = "The build may read only the parameters under the prefix."
+  }
+}
+
+run "restore_reads_nothing_the_build_wrote" {
+  command = plan
+
+  assert {
+    condition     = aws_s3_object.settings.content == "imap_host=imap.migadu.com\nregion=ca-central-1\npassword_parameter_prefix=/example/mail\n"
+    error_message = "The settings must hold the host, region and prefix, and no mailbox."
   }
 
   assert {
-    condition     = toset(data.aws_iam_policy_document.this.statement[3].resources) == toset(["arn:aws:ssm:ca-central-1:mock-account:parameter/example/mail/first", "arn:aws:ssm:ca-central-1:mock-account:parameter/example/mail/second"])
-    error_message = "The build may read only the listed parameters."
+    condition     = aws_s3_object.library.key == "config/mbsyncrc.sh" && strcontains(aws_codebuild_project.this.source[0].buildspec, "config/mbsyncrc.sh\" \"$HOME/mbsyncrc.sh\"")
+    error_message = "The build must fetch the library beside its script."
   }
 }
 
@@ -114,34 +121,34 @@ run "a_topic_alarms_a_missing_success" {
   }
 }
 
-run "rejects_no_mailboxes" {
+run "rejects_a_relative_parameter_prefix" {
   command = plan
 
   variables {
-    mailboxes = {}
+    password_parameter_prefix = "example/mail"
   }
 
-  expect_failures = [var.mailboxes]
+  expect_failures = [var.password_parameter_prefix]
 }
 
-run "rejects_an_address_with_shell_syntax" {
+run "rejects_a_prefix_with_a_trailing_slash" {
   command = plan
 
   variables {
-    mailboxes = { "a b@example.test" = "/example/mail/a" }
+    password_parameter_prefix = "/example/mail/"
   }
 
-  expect_failures = [var.mailboxes]
+  expect_failures = [var.password_parameter_prefix]
 }
 
-run "rejects_a_relative_parameter_name" {
+run "rejects_a_mail_domain_with_shell_syntax" {
   command = plan
 
   variables {
-    mailboxes = { "a@example.test" = "example/mail/a" }
+    mail_domain = "example.test; true"
   }
 
-  expect_failures = [var.mailboxes]
+  expect_failures = [var.mail_domain]
 }
 
 run "rejects_a_one_time_schedule" {

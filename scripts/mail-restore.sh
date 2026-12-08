@@ -18,19 +18,42 @@ SCRIPT_DIR="$(
 readonly SCRIPT_DIR
 # shellcheck source=common.sh
 . "$SCRIPT_DIR/common.sh"
+# shellcheck source=../modules/mail-backup/mbsyncrc.sh
+. "$SCRIPT_DIR/../modules/mail-backup/mbsyncrc.sh"
 
-# The address becomes a directory that `sync --delete` writes into.
+_matches() {
+  printf '%s\n' "$1" | LC_ALL=C grep -qE "$2"
+}
+
+# The address becomes a directory that `sync --delete` writes into, and part of
+# the command that reads the password.
 _require_address() {
+  # grep matches line by line, so a second line would pass unchecked.
   case "$1" in
-  */*) die "not a mailbox address: $1" ;;
-  ?*@?*) ;;
+  */* | *"
+"*) die "not a mailbox address: $1" ;;
+  *@*) ;;
   *) die "not a mailbox address: $1" ;;
   esac
+  is_mailbox_handle "${1%@*}" || die "not a mailbox address: $1"
+  _matches "${1##*@}" '^[a-z0-9][a-z0-9.-]*$' || die "not a mailbox address: $1"
+}
+
+# _setting SETTINGS KEY PATTERN: prints KEY's value. It is read as data and
+# checked, because it reaches a command that mbsync runs in a shell.
+_setting() {
+  _setting_value=""
+  while IFS='=' read -r _setting_key _setting_rest; do
+    [ "$_setting_key" != "$2" ] || _setting_value="$_setting_rest"
+  done <<EOF
+$1
+EOF
+  _matches "$_setting_value" "$3" || die "the archive's config/settings has no usable $2"
+  printf '%s\n' "$_setting_value"
 }
 
 _download() {
   mkdir -p "$MAIL_DIR/$2"
-  aws s3 cp --only-show-errors "s3://$1/config/mbsyncrc" "$MAIL_DIR/mbsyncrc"
   aws s3 sync --only-show-errors --delete "s3://$1/mail/$2" "$MAIL_DIR/$2"
   # S3 holds no empty directories, so a folder with no messages loses cur/new/tmp.
   find "$MAIL_DIR/$2" -name .uidvalidity -execdir mkdir -p cur new tmp \;
@@ -58,10 +81,10 @@ $_print_counts_dirs
 EOF
 }
 
-# An apply drops the channels of a mailbox removed from the module.
-_require_channel() {
-  grep -qxF "Channel restore-$1" "$MAIL_DIR/mbsyncrc" ||
-    die "no restore channel for $1; add it to the module's mailboxes and apply first"
+# _require_parameter REGION NAME: the push signs in with this password.
+_require_parameter() {
+  aws ssm get-parameter --region "$1" --name "$2" --query Parameter.Name --output text >/dev/null ||
+    die "cannot read the password parameter $2; check that it exists and that you may read it"
 }
 
 # mbsync does not de-duplicate against the server: pushing into a mailbox that
@@ -96,12 +119,18 @@ main() {
   require aws
   [ "$_main_push" -eq 0 ] || require mbsync
 
+  _main_settings="$(aws s3 cp --only-show-errors "s3://$1/config/settings" -)"
+  _main_host="$(_setting "$_main_settings" imap_host '^[a-z0-9.-]+$')"
+  _main_region="$(_setting "$_main_settings" region '^[a-z0-9-]+$')"
+  _main_prefix="$(_setting "$_main_settings" password_parameter_prefix '^(/[A-Za-z0-9_.-]+)+$')"
+
   _download "$1" "$2"
+  print_mbsyncrc "$_main_host" "$_main_region" "$_main_prefix" "${2#*@}" "${2%@*}" >"$MAIL_DIR/mbsyncrc"
   _require_mail "$2"
   _print_counts "$2"
 
   [ "$_main_push" -eq 1 ] || return 0
-  _require_channel "$2"
+  _require_parameter "$_main_region" "$_main_prefix/${2%@*}"
   _confirm_empty_target "$2"
   _drop_sync_state "$2"
   _push "$2"

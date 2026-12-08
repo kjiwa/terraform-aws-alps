@@ -93,7 +93,7 @@ run "http_api_routes_to_alps_and_bridge" {
   }
 
   assert {
-    condition     = alltrue([for i in aws_apigatewayv2_integration.this : one(i.response_parameters).mappings["overwrite:header.strict-transport-security"] == "max-age=31536000"])
+    condition     = alltrue([for i in aws_apigatewayv2_integration.this : one(i.response_parameters).mappings["overwrite:header.strict-transport-security"] == "max-age=63072000; includeSubDomains"])
     error_message = "Both integrations must set Strict-Transport-Security."
   }
 

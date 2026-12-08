@@ -86,22 +86,31 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
   depends_on = [aws_s3_bucket_versioning.this]
 }
 
-resource "aws_s3_object" "mbsyncrc" {
-  bucket = aws_s3_bucket.this.id
-  key    = "config/mbsyncrc"
-  content = templatefile("${path.module}/mbsyncrc.tftpl", {
-    imap_host = var.imap_host
-    mailboxes = var.mailboxes
-    region    = data.aws_region.current.region
-  })
-
-  depends_on = [aws_s3_bucket_versioning.this]
-}
-
 resource "aws_s3_object" "script" {
   bucket  = aws_s3_bucket.this.id
   key     = "config/backup.sh"
   content = file("${path.module}/backup.sh")
+
+  depends_on = [aws_s3_bucket_versioning.this]
+}
+
+resource "aws_s3_object" "library" {
+  bucket  = aws_s3_bucket.this.id
+  key     = "config/mbsyncrc.sh"
+  content = file("${path.module}/mbsyncrc.sh")
+
+  depends_on = [aws_s3_bucket_versioning.this]
+}
+
+# What scripts/mail-restore.sh needs to know about this deployment.
+resource "aws_s3_object" "settings" {
+  bucket  = aws_s3_bucket.this.id
+  key     = "config/settings"
+  content = <<-EOT
+    imap_host=${var.imap_host}
+    region=${data.aws_region.current.region}
+    password_parameter_prefix=${var.password_parameter_prefix}
+  EOT
 
   depends_on = [aws_s3_bucket_versioning.this]
 }

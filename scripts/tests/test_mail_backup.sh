@@ -7,8 +7,10 @@ set -eu
 
 BACKUP="$(dirname "$0")/../../modules/mail-backup/backup.sh"
 readonly BACKUP
+readonly TWO_PARAMETERS="/example/mail/a	/example/mail/b"
 
-# Each stub logs its arguments; a call containing STUB_FAIL fails.
+# Each stub logs its arguments; a call containing STUB_FAIL fails. The aws stub
+# lists STUB_PARAMETERS.
 _write_stubs() {
   mkdir -p "$WORK/bin"
   for _write_stubs_tool in aws mbsync; do
@@ -17,17 +19,21 @@ _write_stubs() {
 printf '%s %s\n' "${0##*/}" "$*" >>"$CALLS"
 case "${0##*/} $*" in
 *"${STUB_FAIL:-no-failure}"*) exit 1 ;;
+"aws ssm get-parameters-by-path "*) printf '%s\n' "$STUB_PARAMETERS" ;;
 esac
 EOF
     chmod +x "$WORK/bin/$_write_stubs_tool"
   done
 }
 
-# _backup FAIL_PATTERN
+# _backup FAIL_PATTERN [PARAMETERS]
 _backup() {
   : >"$WORK/calls"
+  rm -f "$WORK/user/.mbsyncrc"
   env PATH="$WORK/bin:$PATH" HOME="$WORK/user" CALLS="$WORK/calls" STUB_FAIL="$1" \
-    ARCHIVE_BUCKET=archive MAILBOXES="a@example.test b@example.test" sh "$BACKUP"
+    STUB_PARAMETERS="${2-$TWO_PARAMETERS}" \
+    ARCHIVE_BUCKET=archive PASSWORD_PARAMETER_PREFIX=/example/mail MAIL_DOMAIN=example.test \
+    IMAP_HOST=imap.example.test AWS_REGION=ca-central-1 sh "$BACKUP"
 }
 
 # Uploads of message files; the sync state goes up in a second pass.
@@ -39,10 +45,55 @@ _state_uploads() {
   grep -c -e '--delete --exclude \* --include' "$WORK/calls" || true
 }
 
-main() {
-  make_work mail-backup
-  _write_stubs
+_pulls() {
+  grep -c '^mbsync ' "$WORK/calls" || true
+}
 
+# _config_lines LINE: how often the configuration holds exactly LINE.
+_config_lines() {
+  grep -cxF "$1" "$WORK/user/.mbsyncrc" || true
+}
+
+_test_discovery() {
+  assert_status "a run with a person added since the apply succeeds" 0 _backup "" /example/mail/c
+  assert_eq "a mailbox the module never saw is pulled" 1 "$(grep -c '^mbsync backup-c@example.test$' "$WORK/calls")"
+  assert_eq "the names come from the prefix" 1 \
+    "$(grep -c '^aws ssm get-parameters-by-path --path /example/mail ' "$WORK/calls")"
+
+  assert_status "names split over pages are all pulled" 0 _backup "" "/example/mail/a
+/example/mail/b"
+  assert_eq "each page's mailbox is pulled" 2 "$(_pulls)"
+
+  assert_status "a failed listing fails the run" 1 _backup "ssm get-parameters-by-path"
+  assert_eq "a failed listing pulls nothing" 0 "$(_pulls)"
+
+  assert_status "an empty listing fails the run" 1 _backup "" ""
+
+  _test_discovery_status=0
+  _test_discovery_out="$(_backup "" "/example/mail/Bad	/example/mail/-x	/example/mail/a" 2>&1)" ||
+    _test_discovery_status=$?
+  assert_eq "a bad handle does not fail the run" 0 "$_test_discovery_status"
+  assert_eq "each bad handle is reported" "skipping /example/mail/Bad: not a mailbox handle
+skipping /example/mail/-x: not a mailbox handle" "$_test_discovery_out"
+  assert_eq "only the good handle is pulled" 1 "$(_pulls)"
+  assert_eq "a bad handle gets no channel" 2 "$(grep -c '^Channel ' "$WORK/user/.mbsyncrc")"
+
+  assert_status "only bad handles fail the run" 1 _backup "" /example/mail/Bad
+}
+
+_test_configuration() {
+  assert_status "a run writes the configuration" 0 _backup ""
+  # scripts/mail-restore.sh generates its own: nothing a build writes is run elsewhere.
+  assert_eq "a run writes nothing under config/" 0 "$(grep -c 's3://archive/config/' "$WORK/calls" || true)"
+  assert_eq "each account signs in to the IMAP host" 2 "$(_config_lines 'Host imap.example.test')"
+  assert_eq "an account reads its own parameter" 1 "$(_config_lines \
+    'PassCmd "aws ssm get-parameter --region ca-central-1 --with-decryption --name /example/mail/b --query Parameter.Value --output text"')"
+  assert_eq "a mailbox has a backup channel" 1 "$(_config_lines 'Channel backup-b@example.test')"
+  assert_eq "a mailbox has a restore channel" 1 "$(_config_lines 'Channel restore-b@example.test')"
+  assert_eq "mbsync expands the home directory" 1 "$(_config_lines 'Path ~/mail-backup/b@example.test/')"
+}
+
+_test_mailboxes() {
   mkdir -p "$WORK/user/mail-backup/a@example.test/Empty"
   : >"$WORK/user/mail-backup/a@example.test/Empty/.uidvalidity"
   assert_status "a clean run succeeds" 0 _backup ""
@@ -64,7 +115,17 @@ main() {
   assert_status "a failed download fails the run" 1 _backup "s3 sync --only-show-errors s3://archive/mail/a@example.test"
   assert_eq "a failed download is never uploaded" 1 "$(_uploads)"
 
-  assert_status "a missing bucket is an error" 1 env -u ARCHIVE_BUCKET MAILBOXES=a@example.test sh "$BACKUP"
+  assert_status "a missing bucket is an error" 1 env -u ARCHIVE_BUCKET PASSWORD_PARAMETER_PREFIX=/example/mail \
+    MAIL_DOMAIN=example.test IMAP_HOST=imap.example.test AWS_REGION=ca-central-1 sh "$BACKUP"
+}
+
+main() {
+  make_work mail-backup
+  _write_stubs
+
+  _test_mailboxes
+  _test_discovery
+  _test_configuration
 
   finish
 }
