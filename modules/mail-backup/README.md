@@ -34,13 +34,13 @@ With `alarm_topic_arn` set, one alarm fires when two days in a row have no succe
 
 ## Off-site mirror
 
-With `offsite_bucket` set, each run uploads every mailbox a second time, to `mail/<address>/` in that bucket, after the upload to the archive succeeds. A failed mirror fails the build, so the alarm covers it.
+With `offsite_bucket` set, each run uploads every mailbox a second time, to `mail/<address>/` in that bucket, after the upload to the archive succeeds. Only mailboxes that still have a password parameter are mirrored: the archive of someone already deleted needs a one-time copy. A failed mirror fails the build, so the alarm covers it.
 
 ```hcl
   offsite_bucket = { name = "example-offsite", region = "us-west-2" }
 ```
 
-The module does not create the bucket. Create it in another account, versioned, with object ownership `BucketOwnerEnforced` and SSE-S3 default encryption: the build has no KMS grant. Its bucket policy must allow the build's role, `arn:aws:iam::<account>:role/<name>`:
+The module does not create the bucket. Create it in another account, versioned, with object ownership `BucketOwnerEnforced`, SSE-S3 default encryption (the build has no KMS grant) and a lifecycle rule that aborts incomplete multipart uploads. If its region is opt-in, enable it in the build's account too. Its bucket policy must allow the build's role, `arn:aws:iam::<account>:role/<name>`:
 
 - `s3:ListBucket` on the bucket
 - `s3:PutObject` and `s3:DeleteObject` on `<bucket ARN>/mail/*`
@@ -74,7 +74,7 @@ To recover a file removed or replaced within the last 365 days, list its version
 The off-site mirror holds only `mail/`, so `mail-restore.sh` cannot read it. With read-only credentials for its account, download the mailbox and write its mbsync configuration from a checkout of this repository, then restore somewhere else as above:
 
 ```sh
-aws s3 sync --only-show-errors s3://<off-site bucket>/mail/<address> ~/mail-backup/<address>
+aws s3 sync --only-show-errors s3://<off-site bucket>/mail/<address> ~/mail-backup/<address> --delete
 find ~/mail-backup/<address> -name .uidvalidity -execdir mkdir -p cur new tmp \;
 (. modules/mail-backup/mbsyncrc.sh && print_mbsyncrc <imap host> <region> <password_parameter_prefix> <mail_domain> <handle>) >~/mail-backup/mbsyncrc
 ```
