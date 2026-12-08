@@ -1,6 +1,7 @@
 version: 0.2
 
-# The project passes ARCHIVE_BUCKET and MAILBOXES.
+# The project passes ARCHIVE_BUCKET, PASSWORD_PARAMETER_PREFIX, MAIL_DOMAIN and
+# IMAP_HOST.
 phases:
   install:
     commands:
@@ -8,6 +9,5 @@ phases:
       - apt-get install -y -qq isync
   build:
     commands:
-      - aws s3 cp --only-show-errors "s3://$ARCHIVE_BUCKET/config/mbsyncrc" "$HOME/.mbsyncrc"
       - aws s3 cp --only-show-errors "s3://$ARCHIVE_BUCKET/config/backup.sh" "$HOME/backup.sh"
       - sh "$HOME/backup.sh"

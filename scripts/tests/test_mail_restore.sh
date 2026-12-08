@@ -88,8 +88,11 @@ main() {
   unset STUB_MBSYNC_STATUS
 
   assert_status "an address with no archive fails" 1 _restore "" archive nobody@example.test
-  assert_status "a mailbox without a restore channel is refused" 1 \
-    _restore "b@example.test" --push archive b@example.test
+  _main_status=0
+  _main_out="$(_restore "b@example.test" --push archive b@example.test 2>&1)" || _main_status=$?
+  assert_eq "a mailbox without a restore channel is refused" 1 "$_main_status"
+  assert_eq "the refusal says how to get a channel" 1 \
+    "$(printf '%s\n' "$_main_out" | grep -c "the person must exist in the portal and one backup run must have passed")"
   assert_status "a refused mailbox keeps its sync state" 0 \
     test -e "$WORK/user/mail-backup/b@example.test/INBOX/.mbsyncstate"
 

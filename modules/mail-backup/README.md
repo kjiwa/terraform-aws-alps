@@ -6,16 +6,15 @@ Daily copy of IMAP mailboxes into a private S3 bucket. EventBridge Scheduler sta
 module "mail_backup" {
   source = "git::https://github.com/kjiwa/terraform-aws-alps.git//modules/mail-backup?ref=<commit sha>" # vX.Y.Z
 
-  mailboxes = {
-    "person@example.test" = "/example/mail/person"
-  }
-  alarm_topic_arn = aws_sns_topic.alerts.arn
+  password_parameter_prefix = "/example/mail"
+  mail_domain               = "example.test"
+  alarm_topic_arn           = aws_sns_topic.alerts.arn
 }
 ```
 
 Inputs are described in [variables.tf](variables.tf), outputs in [outputs.tf](outputs.tf). Each password parameter must be a SecureString under the default `aws/ssm` key: the build has no grant on any other key.
 
-The mailbox list is fixed at apply. A mailbox added later is backed up after the next apply. A mailbox whose parameter is gone fails the build, after the others have been backed up, until an apply drops it. Its archive stays in the bucket.
+Each run finds the mailboxes: every parameter directly under `password_parameter_prefix` is one, with the address `<parameter name>@<mail_domain>`, so adding or removing a person needs no apply. A deleted person's archive stays in the bucket and stops being pulled at the next run. A run that finds no mailbox fails, and a parameter whose name cannot be a handle is reported and skipped.
 
 A folder that mbsync cannot sync, such as one deleted on the server and created again, fails every build until its archive is reset. The next run pulls it afresh, and the old files stay as noncurrent versions:
 
@@ -43,7 +42,7 @@ With `alarm_topic_arn` set, one alarm fires when two days in a row have no succe
    scripts/mail-restore.sh <bucket> <address>
    ```
 
-2. To upload it again, create an empty mailbox for the address, store its password in its parameter, and keep the address in `mailboxes`: the restore channel comes from the applied module. Then push. This also needs `ssm:GetParameter` on that parameter.
+2. To upload it again, create an empty mailbox for the address and store its password in its parameter. The restore channel comes from the last backup run, so a person deleted and added again needs one run before the push. Then push. This also needs `ssm:GetParameter` on that parameter.
 
    ```sh
    scripts/mail-restore.sh --push <bucket> <address>

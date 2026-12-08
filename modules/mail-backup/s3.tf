@@ -86,16 +86,13 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
   depends_on = [aws_s3_bucket_versioning.this]
 }
 
-resource "aws_s3_object" "mbsyncrc" {
-  bucket = aws_s3_bucket.this.id
-  key    = "config/mbsyncrc"
-  content = templatefile("${path.module}/mbsyncrc.tftpl", {
-    imap_host = var.imap_host
-    mailboxes = var.mailboxes
-    region    = data.aws_region.current.region
-  })
+# The build writes config/mbsyncrc, so the object outlives its resource.
+removed {
+  from = aws_s3_object.mbsyncrc
 
-  depends_on = [aws_s3_bucket_versioning.this]
+  lifecycle {
+    destroy = false
+  }
 }
 
 resource "aws_s3_object" "script" {

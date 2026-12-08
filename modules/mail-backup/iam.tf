@@ -42,11 +42,20 @@ data "aws_iam_policy_document" "this" {
   }
 
   statement {
-    actions = ["ssm:GetParameter"]
-    resources = [
-      for parameter in values(var.mailboxes) :
-      "arn:${data.aws_partition.current.partition}:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter${parameter}"
-    ]
+    actions   = ["s3:PutObject"]
+    resources = ["${aws_s3_bucket.this.arn}/config/mbsyncrc"]
+  }
+
+  # Listing by path is authorized against the path itself, reading against each
+  # parameter under it.
+  statement {
+    actions   = ["ssm:GetParametersByPath"]
+    resources = [local.parameter_path_arn]
+  }
+
+  statement {
+    actions   = ["ssm:GetParameter"]
+    resources = ["${local.parameter_path_arn}/*"]
   }
 
   statement {

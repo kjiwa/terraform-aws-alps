@@ -58,10 +58,10 @@ $_print_counts_dirs
 EOF
 }
 
-# An apply drops the channels of a mailbox removed from the module.
+# A backup run writes channels only for the mailboxes that exist then.
 _require_channel() {
   grep -qxF "Channel restore-$1" "$MAIL_DIR/mbsyncrc" ||
-    die "no restore channel for $1; add it to the module's mailboxes and apply first"
+    die "no restore channel for $1; the person must exist in the portal and one backup run must have passed"
 }
 
 # mbsync does not de-duplicate against the server: pushing into a mailbox that

@@ -20,23 +20,23 @@ variable "imap_host" {
   }
 }
 
-variable "mailboxes" {
-  description = "Mailboxes to back up: each address mapped to the name of the SSM SecureString, under the default aws/ssm key, that holds its password."
-  type        = map(string)
+variable "password_parameter_prefix" {
+  description = "SSM parameter path prefix; each mailbox's password is a SecureString at <prefix>/<handle>, under the default aws/ssm key."
+  type        = string
 
   validation {
-    condition     = length(var.mailboxes) > 0
-    error_message = "At least one mailbox is required, because a build with none would succeed and report a backup that never happened."
+    condition     = can(regex("^/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$", var.password_parameter_prefix))
+    error_message = "The parameter prefix must start with a slash, name at least one path segment and not end with a slash, because the build's read grant covers <prefix>/* and nothing wider."
   }
+}
+
+variable "mail_domain" {
+  description = "Domain of the mailboxes; each mailbox's address is <handle>@<mail_domain>."
+  type        = string
 
   validation {
-    condition     = alltrue([for address in keys(var.mailboxes) : can(regex("^[a-z0-9][a-z0-9._+-]*@[a-z0-9][a-z0-9.-]*$", address))])
-    error_message = "Every mailbox key must be a lowercase email address, because it names a directory, an mbsync channel and a word in the build's mailbox list."
-  }
-
-  validation {
-    condition     = alltrue([for parameter in values(var.mailboxes) : can(regex("^/[A-Za-z0-9_./-]+$", parameter))])
-    error_message = "Every mailbox value must be an SSM parameter name that starts with a slash, because it is part of an ARN and of the password command."
+    condition     = can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$", var.mail_domain))
+    error_message = "The mail domain must be a bare lowercase domain such as example.com, because it is written into each mailbox's address as it stands."
   }
 }
 

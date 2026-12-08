@@ -28,8 +28,18 @@ resource "aws_codebuild_project" "this" {
     }
 
     environment_variable {
-      name  = "MAILBOXES"
-      value = join(" ", keys(var.mailboxes))
+      name  = "PASSWORD_PARAMETER_PREFIX"
+      value = var.password_parameter_prefix
+    }
+
+    environment_variable {
+      name  = "MAIL_DOMAIN"
+      value = var.mail_domain
+    }
+
+    environment_variable {
+      name  = "IMAP_HOST"
+      value = var.imap_host
     }
   }
 
@@ -40,5 +50,5 @@ resource "aws_codebuild_project" "this" {
     }
   }
 
-  depends_on = [aws_iam_role_policy.this, aws_s3_object.mbsyncrc, aws_s3_object.script]
+  depends_on = [aws_iam_role_policy.this, aws_s3_object.script]
 }
