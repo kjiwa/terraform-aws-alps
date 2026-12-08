@@ -60,6 +60,10 @@ const PLUGINS = ["base", "caldav", "carddav", "managesieve", "gpg", "dmarc"];
 
 const CALENDARS = [{ name: "Personal", description: "", path: "/calendars/personal/" }];
 
+const TASKS = [
+  { uid: "1", title: "Order seed potatoes", allDay: false, status: "needs-action", path: "/calendars/personal/1.ics", calendarPath: "/calendars/personal/" },
+];
+
 const listing = () => ({
   Title: "Inbox", Username: USER, Address: USER, Mailbox: MAILBOXES[0], Inbox: MAILBOXES[0], Mailboxes: MAILBOXES,
   MailboxesVersion: "1", Messages: MESSAGES, Total: MESSAGES.length, Threaded: false, Page: 0, MessagesPerPage: 50,
@@ -85,7 +89,7 @@ const api = (path) => {
   if (path === "/contacts") return { contacts: [] };
   if (path === "/calendar/calendars") return { calendars: CALENDARS };
   if (path === "/calendar/events") return { events: [] };
-  if (path === "/calendar/tasks") return { tasks: [], calendars: CALENDARS };
+  if (path === "/calendar/tasks") return { tasks: TASKS, calendars: CALENDARS };
   const open = path.match(/^\/mailboxes\/INBOX\/messages\/(\d+)$/);
   return open ? opened(open[1]) : null;
 };

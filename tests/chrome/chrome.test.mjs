@@ -329,6 +329,20 @@ for (const width of [320, 360, 393, 480]) {
   }
 }
 
+test("a screen without hover gets no row hover", async () => {
+  const context = await browser.newContext({ viewport: { width: 393, height: 900 }, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
+  await context.addCookies([{ name: "alps_logged_in", value: "1", url: server.url }]);
+  const page = await context.newPage();
+  page.setDefaultTimeout(4000);
+  await page.goto(`${server.url}/#/mailbox/INBOX`);
+  const row = '.folder-item[title="Drafts"]';
+  await openSidebar(page, "mailbox/INBOX", row);
+  assert.equal(await page.evaluate(() => matchMedia("(hover: none)").matches), true, "the context has no hover");
+  await page.locator(row).first().hover();
+  await settle(page);
+  await assertToken(page, "backgroundColor", row, "transparent");
+});
+
 test("no form control is left in the browser's font", async () => {
   const page = await mailbox({ width: 1280, scheme: "light" });
   const strays = new Set();
@@ -570,6 +584,12 @@ for (const width of WIDTHS) {
         await settle(other);
         const category = await contrast(other, ".category-item.active .category-badge");
         assert.ok(category >= 4.5, `the category's count is ${category.toFixed(2)}:1`);
+        const third = await mailbox(view);
+        const count = 'button.nav-item[data-list="all"] .count';
+        await openSidebar(third, "tasks", count);
+        await assertToken(third, "color", count, "var(--nav-current-text)");
+        const task = await contrast(third, count);
+        assert.ok(task >= 4.5, `the task list's count is ${task.toFixed(2)}:1`);
       });
 
       test("a task list's row is a sidebar row", async () => {
@@ -584,6 +604,12 @@ for (const width of WIDTHS) {
         await assertNavBox(page, CALENDAR_ROW);
         await assertHover(page, CALENDAR_ROW);
         await assertRing(page, CALENDAR_ROW, `${CALENDAR_ROW} .calendar-control`);
+        // At the default root size the kit's text and Alps's 14px agree. Without reduced
+        // motion's transitions, which a change of root size sets off at every level.
+        await page.emulateMedia({ reducedMotion: "no-preference" });
+        await page.evaluate(() => { document.documentElement.style.fontSize = "20px"; });
+        await settle(page);
+        await assertToken(page, "fontSize", `${CALENDAR_ROW} .calendar-control span`, "var(--text-control)");
       });
 
       test("every sidebar row shows the keyboard's ring", async () => {

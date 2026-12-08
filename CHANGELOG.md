@@ -8,7 +8,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 - With a `suite`, every sidebar list is the kit's sidebar row: mail folders, contact categories, task lists and the settings sections. A row is at least 44px tall, and the current one is tinted and semibold. The calendars, a list of checkboxes, take the row's size and hover. Each row shows the keyboard's focus ring, and the count on a current row keeps 4.5:1. The Tasks and Calendar sidebars have the same side padding as Mail's.
 - Without `suite`, the patches produce what 0.5.0 did.
-- Needs `suite_css` from passkey-portal 0.12.0 or later: an earlier kit declares no row colours.
+- **Breaking:** `suite_css` must declare `--nav-current`, so it comes from passkey-portal 0.12.0 or later.
 
 ## [0.6.1] - 2026-12-07
 

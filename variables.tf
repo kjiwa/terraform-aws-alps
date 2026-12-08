@@ -190,6 +190,11 @@ variable "suite_css" {
   }
 
   validation {
+    condition     = var.suite_css == null || can(regex("--nav-current:", var.suite_css))
+    error_message = "suite_css must declare --nav-current, because the sidebar rows take their colours from the kit."
+  }
+
+  validation {
     condition     = var.suite_css == null || !strcontains(try(lower(var.suite_css), ""), "</")
     error_message = "suite_css must not contain a closing tag, because the bridge inlines it in a style element."
   }

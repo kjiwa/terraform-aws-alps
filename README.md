@@ -19,7 +19,7 @@ A person signs in once at the portal. The webmail then opens their mailbox witho
 
 ## One app of a suite
 
-Set `suite` to the suite's `name`, its home `url` and its `apps`, each a `name` and `url`, and `suite_css` to the suite kit, the stylesheet that every app of the suite shares. The portal module returns it as its `suite_css` output; the module refuses a `suite` without it, and a kit that does not start with the line `/* suite-kit 1 */`.
+Set `suite` to the suite's `name`, its home `url` and its `apps`, each a `name` and `url`, and `suite_css` to the suite kit, the stylesheet that every app of the suite shares. The portal module returns it as its `suite_css` output, from passkey-portal 0.12.0; the module refuses a `suite` without it, a kit that does not start with the line `/* suite-kit 1 */`, and an older kit, which declares no sidebar row colours.
 
 ```hcl
   title     = "Mail"

@@ -43,7 +43,9 @@ export const suiteFolderStyles = css`
 
   .folder-item { ${box} ${plain} }
   .folder-item .icon { color: var(--muted); }
-  .folder-item:hover { ${hover} }
+  @media (hover: hover) {
+    .folder-item:hover { ${hover} }
+  }
   .folder-item.active { ${current} }
   .folder-item.drop-target { ${hover} }
   /* Upstream's pale wash leaves the count under 4.5:1 on a dark current row. */
@@ -69,7 +71,9 @@ export const suiteFolderStyles = css`
 /** The settings window's sections. Added to alps-category-item. */
 export const suiteSectionStyles = css`
   :host { ${box} ${plain} margin-inline: var(--space-2); }
-  :host(:hover) { ${hover} }
+  @media (hover: hover) {
+    :host(:hover) { ${hover} }
+  }
   :host([active]) { ${current} }
   :host(:focus-visible) { ${ring} }
 
@@ -85,7 +89,9 @@ export const suiteCategoryStyles = css`
   :host { --strip-slide: 8px; }
 
   .category-item { ${box} ${plain} }
-  .category-item:hover { ${hover} }
+  @media (hover: hover) {
+    .category-item:hover { ${hover} }
+  }
   .category-item.active { ${current} }
   .category-item.active .category-badge { background: var(--bg); }
 
@@ -112,8 +118,11 @@ export const suiteTaskStyles = css`
 
   .nav-item { ${box} ${plain} }
   .nav-item svg { color: var(--muted); }
-  .nav-item:hover { ${hover} }
+  @media (hover: hover) {
+    .nav-item:hover { ${hover} }
+  }
   .nav-item.active { ${current} }
+  .nav-item.active .count { color: var(--nav-current-text); }
   .nav-item:focus-visible { ${ring} }
 `;
 
@@ -124,7 +133,10 @@ export const suiteCalendarStyles = css`
   .sidebar-scroll-content { padding-inline: var(--space-2); }
 
   .calendar-item { ${box} }
-  .calendar-item:hover { ${hover} }
+  .calendar-item span { font-size: var(--text-control); }
+  @media (hover: hover) {
+    .calendar-item:hover { ${hover} }
+  }
 
   .calendar-item:has(> .calendar-control:focus-visible) { ${ring} }
   .calendar-control:focus-visible { outline: none; }

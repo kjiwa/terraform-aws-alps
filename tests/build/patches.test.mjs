@@ -437,6 +437,17 @@ const NAV_STYLES = [
 const suiteSettings = (extra = {}) => ({ "settings.json": JSON.stringify({ ...SETTINGS, suite: SUITE, ...extra }) });
 const suiteConfig = (tree) => JSON.parse(read(tree, SUITE_CONFIG).match(/export const SUITE = (\{[\s\S]*\});/)[1]);
 
+// The stylesheet less its `@media (hover: hover)` blocks, each to the brace that closes it.
+const withoutHoverQueries = (styles) => {
+  const [head, ...blocks] = styles.split("@media (hover: hover) {");
+  return blocks.reduce((out, block) => {
+    let depth = 1;
+    let end = 0;
+    for (; end < block.length && depth > 0; end += 1) depth += { "{": 1, "}": -1 }[block[end]] ?? 0;
+    return out + block.slice(end);
+  }, head);
+};
+
 describe("patch-10-theme.mjs with a suite", { skip: skip() }, () => {
   const PATCH = ["patch-10-theme.mjs"];
 
@@ -536,6 +547,12 @@ describe("patch-10-theme.mjs with a suite", { skip: skip() }, () => {
       assert.ok(text.startsWith(`import { ${name} } from '${from}';\n`), file);
     }
     assert.ok(existsSync(join(tree, `${COMPONENTS}/suite-nav-styles.ts`)));
+  });
+
+  test("styles a row's hover only where the screen has hover", () => {
+    const styles = readFileSync(join(BUILD_DIR, "suite/suite-nav-styles.ts"), "utf8");
+    assert.match(styles, /:hover/);
+    assert.doesNotMatch(withoutHoverQueries(styles), /:hover/);
   });
 
   test("takes the kit: its text beside the aliases that point it at Alps's colours, and as a stylesheet", () => {
