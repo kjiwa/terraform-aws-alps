@@ -140,6 +140,36 @@ async function strayFonts(page, selector) {
   return strays;
 }
 
+// Every form control in the document and its shadow roots that is left in the font the
+// browser gives its element, which a shadow root without styles shows. `hosts` names the
+// components whose controls were looked at.
+const controlScan = (page) =>
+  page.evaluate(() => {
+    const host = document.createElement("div");
+    const bare = host.attachShadow({ mode: "open" });
+    document.body.append(host);
+    const fallback = Object.fromEntries(
+      ["button", "input", "select", "textarea"].map((tag) => [tag, getComputedStyle(bare.appendChild(document.createElement(tag))).fontFamily]),
+    );
+    host.remove();
+    const strays = [];
+    const hosts = new Set();
+    const walk = (root) => {
+      const owner = root.host?.localName ?? "document";
+      for (const element of root.querySelectorAll("*")) {
+        if (element.localName in fallback) {
+          hosts.add(owner);
+          if (!element.style.fontFamily && getComputedStyle(element).fontFamily === fallback[element.localName]) {
+            strays.push(`${owner} ${element.localName}.${element.className} "${(element.placeholder || element.textContent).trim().slice(0, 30)}"`);
+          }
+        }
+        if (element.shadowRoot) walk(element.shadowRoot);
+      }
+    };
+    walk(document);
+    return { strays, hosts: [...hosts] };
+  });
+
 async function openAccountPanel(page) {
   await page.locator("user-profile-menu .suite-avatar").click();
   const panel = "user-profile-menu alps-popup .popup-content";
@@ -206,6 +236,55 @@ for (const width of [320, 360, 393, 480]) {
     });
   }
 }
+
+test("no form control is left in the browser's font", async () => {
+  const page = await mailbox({ width: 1280, scheme: "light" });
+  const strays = new Set();
+  // `owner` is a component of the surface, so a surface that did not render fails.
+  const look = async (owner) => {
+    const found = await controlScan(page);
+    assert.ok(found.hosts.includes(owner), `${owner} has controls on show, among ${found.hosts}`);
+    for (const stray of found.strays) strays.add(stray);
+  };
+  const visit = async (view, ready) => {
+    await page.goto(`${server.url}/#/${view}`);
+    await page.locator(ready).first().waitFor();
+  };
+
+  await look("alps-input");
+  await page.getByText("Lunch on Thursday?").first().click();
+  const picker = "alps-folder-selector-popup.desktop-only";
+  await page.locator(`${picker} alps-icon-btn`).click();
+  await page.locator(`${picker} input.search-input`).waitFor();
+  await look("alps-folder-selector-popup");
+  await page.keyboard.press("Escape");
+  await page.locator("alps-create-button").first().click();
+  await page.locator("alps-message-composer").waitFor();
+  await look("alps-message-composer");
+  await page.locator("alps-emoji-selector-popup alps-icon-btn").click();
+  await page.locator("unicode-emoji-picker input.search-input").waitFor({ state: "attached" });
+  await look("unicode-emoji-picker");
+  await page.keyboard.press("Escape");
+  await page.locator("alps-floating-composer alps-icon-btn[icon=x]").first().click();
+
+  await visit("contacts", "alps-contacts-list");
+  await page.locator("alps-create-button").first().click();
+  await page.locator("alps-contact-view .add-field-btn").first().waitFor();
+  await look("alps-contact-view");
+  await visit("calendar", "alps-create-button");
+  await page.locator("alps-create-button").first().click();
+  await page.locator("calendar-event-modal input").first().waitFor();
+  await look("calendar-event-modal");
+  await visit("tasks", "alps-create-button");
+  await page.locator("alps-create-button").first().click();
+  await page.locator("task-modal input").first().waitFor();
+  await look("task-modal");
+
+  await visit("mailbox/INBOX", "alps-header .suite-switch");
+  await eachSettingsSection(page, () => look("alps-icon-btn"));
+
+  assert.deepEqual([...strays], [], "every control takes a font from the page");
+});
 
 for (const width of WIDTHS) {
   for (const scheme of SCHEMES) {

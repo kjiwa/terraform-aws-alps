@@ -6,7 +6,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ### Fixed
 
-- With a `suite`, menu rows are set in the theme's body font. A row that is a button took the browser's own, which showed in the account menu and the folder menus.
+- With a `suite`, buttons and fields take the theme's font. Many took the browser's own: the account and folder menus, the move-to picker, the composer's fields and the contact form among them. One rule of zero specificity, on the page and in every component's shadow root, so a component that sets a font keeps it.
 
 ## [0.6.0] - 2026-12-07
 

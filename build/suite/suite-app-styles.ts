@@ -10,7 +10,6 @@ export const suiteItemStyles = css`
     min-height: var(--target);
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius);
-    font-family: inherit;
     font-size: var(--text-control);
     text-decoration: none;
   }

@@ -5,7 +5,10 @@ import { writeFileSync } from "node:fs";
 import { PatchError, readInput, replaceOnce, rewrite } from "./edit.mjs";
 
 const COMPONENTS = "frontend/src/components";
-const SOURCES = ["alps-suite-bar.ts", "suite-app-styles.ts", "suite-gate-styles.ts", "suite-header-styles.ts"];
+const SOURCES = [
+  "alps-suite-bar.ts", "suite-app-styles.ts", "suite-controls.css", "suite-controls.ts", "suite-gate-styles.ts",
+  "suite-header-styles.ts",
+];
 const KIT_VERSION_LINE = "/* suite-kit 1 */";
 
 // The kit names its colours as the portal's theme does; Alps's own names for them are
@@ -75,9 +78,12 @@ const addSources = (alpsDir, inputsDir, suite, title, kit) => {
   );
 };
 
-// The kit's tokens and the aliases that point its colours at Alps's, for the whole page.
-const patchIndexCss = (alpsDir, kit) =>
-  rewrite(alpsDir, "frontend/src/index.css", (text) => `${text}\n${kit}${KIT_ALIASES}`);
+// The kit's tokens, the aliases that point its colours at Alps's and the controls' font,
+// for the whole page.
+const patchIndexCss = (alpsDir, inputsDir, kit) =>
+  rewrite(alpsDir, "frontend/src/index.css", (text) =>
+    `${text}\n${kit}${KIT_ALIASES}\n${readInput(inputsDir, "suite/suite-controls.css")}`,
+  );
 
 const withImport = (text, name, from) => `import { ${name} } from '${from}';\n${text}`;
 
@@ -145,6 +151,10 @@ const patchLoginStyles = (alpsDir) =>
     ),
   );
 
+// Before the app's own modules, so the first component to render already has the rule.
+const patchEntry = (alpsDir) =>
+  rewrite(alpsDir, "frontend/src/main.ts", (text) => `import './components/suite-controls';\n${text}`);
+
 const patchNoscript = (alpsDir, title) =>
   rewrite(alpsDir, "frontend/index.html", (text) =>
     replaceOnce(text, "Alps Webmail requires JavaScript", `${title} requires JavaScript`),
@@ -210,7 +220,8 @@ const patchSidebarWidth = (alpsDir) =>
 export const patchSuite = (alpsDir, inputsDir, suite, title, escapedTitle) => {
   const kit = readKit(inputsDir);
   addSources(alpsDir, inputsDir, suite, title, kit);
-  patchIndexCss(alpsDir, kit);
+  patchIndexCss(alpsDir, inputsDir, kit);
+  patchEntry(alpsDir);
   patchAppHeader(alpsDir);
   patchAlpsHeader(alpsDir);
   patchAuthCard(alpsDir);
