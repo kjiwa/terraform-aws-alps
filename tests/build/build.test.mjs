@@ -3,10 +3,9 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import { BUILD_DIR, SETTINGS } from "./tree.mjs";
+import { BUILD_DIR, SETTINGS, tempDir } from "./tree.mjs";
 
 const PAGE = '<script src="/assets/a.js"></script><link href="/assets/a.css">';
 
@@ -20,7 +19,7 @@ const STUBS = {
 };
 
 const fixture = ({ settings = {}, page = PAGE, script = "" } = {}) => {
-  const root = mkdtempSync(join(tmpdir(), "alps-build-test-"));
+  const root = tempDir("alps-build-test-");
   const [inputs, bin, tmp] = ["inputs", "bin", "tmp"].map((name) => join(root, name));
   for (const dir of [inputs, bin, tmp]) mkdirSync(dir);
   for (const file of ["build.sh", "run.sh", "vite.config.mjs"]) copyFileSync(join(BUILD_DIR, file), join(inputs, file));

@@ -120,7 +120,7 @@ It needs `git`, `jq` and `zip`, plus `node`, `npm` and `go` on `PATH`; setting `
 
 Set `alarm_topic_arn` to alarm each function's `Errors` and `Throttles` and the API's `5xx` to an SNS topic in the module's region. Without it no alarms exist.
 
-Run the patch tests with `ALPS_DIR=<checkout of alps_ref> node --test 'tests/build/*.test.mjs'`; without `ALPS_DIR` the pinned ref is fetched. Node and Go are pinned in `build/buildspec.yml` and checked against published checksums.
+Run the patch tests with `ALPS_DIR=<checkout of alps_ref> sh tests/build/run.sh`; without `ALPS_DIR` the pinned ref is fetched. Node and Go are pinned in `build/buildspec.yml` and checked against published checksums.
 
 The build role writes logs, reads the bucket and updates only the Alps function. Changing `alps_ref`, `title`, `host`, `portal_url`, the theme, the icon, `suite`, `fonts` or anything under `build/` and applying starts a build.
 
@@ -138,7 +138,7 @@ terraform init -backend=false && terraform test
 terraform -chdir=modules/mail-backup init -backend=false && terraform -chdir=modules/mail-backup test
 node --test 'lambda/tests/*.test.mjs'
 sh scripts/tests/run.sh
-ALPS_DIR=<checkout of alps_ref> node --test 'tests/build/*.test.mjs'
+ALPS_DIR=<checkout of alps_ref> sh tests/build/run.sh
 sh tests/chrome/build.sh && npm --prefix tests/chrome ci && npx --prefix tests/chrome playwright install chromium
 node --test tests/chrome/chrome.test.mjs
 ```

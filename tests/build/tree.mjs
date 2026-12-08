@@ -1,13 +1,17 @@
 // A pristine copy of the pinned Alps frontend per test, and a runner for the patches.
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 export const BUILD_DIR = join(root, "build");
+
+const scratch = mkdtempSync(join(tmpdir(), "alps-test-"));
+process.on("exit", () => rmSync(scratch, { recursive: true, force: true }));
+export const tempDir = (prefix) => mkdtempSync(join(scratch, prefix));
 
 export const SUITE = {
   name: "Example Suite",
@@ -31,7 +35,7 @@ const pinnedRef = () =>
   readFileSync(join(root, "variables.tf"), "utf8").match(/variable "alps_ref"[\s\S]*?default\s*=\s*"([0-9a-f]{40})"/)[1];
 
 const fetchPinned = () => {
-  const dir = mkdtempSync(join(tmpdir(), "alps-pinned-"));
+  const dir = tempDir("alps-pinned-");
   const git = (...args) => execFileSync("git", ["-C", dir, ...args], { stdio: "pipe", timeout: 120000 });
   git("init", "-q");
   git("fetch", "-q", "--depth", "1", "https://github.com/migadu/alps", pinnedRef());
@@ -54,7 +58,7 @@ export const pinnedTree = () => {
 export const SKIP_MESSAGE = "no pinned Alps tree: set ALPS_DIR to a checkout of the alps_ref in variables.tf, or allow network access";
 
 export const copyTree = (pristine) => {
-  const dir = mkdtempSync(join(tmpdir(), "alps-copy-"));
+  const dir = tempDir("alps-copy-");
   cpSync(join(pristine, "frontend"), join(dir, "frontend"), {
     recursive: true,
     filter: (path) => !path.includes("node_modules"),
@@ -66,7 +70,7 @@ export const copyTree = (pristine) => {
 };
 
 export const writeInputs = (overrides = {}) => {
-  const dir = mkdtempSync(join(tmpdir(), "alps-inputs-"));
+  const dir = tempDir("alps-inputs-");
   const files = { "theme.css": "", "icon.svg": "", "suite.css": SUITE_KIT, ...overrides };
   files["settings.json"] ??= JSON.stringify(SETTINGS);
   for (const [name, content] of Object.entries(files)) writeFileSync(join(dir, name), content);
@@ -89,7 +93,7 @@ export const runPatch = (name, alpsDir, inputsDir, buildDir = BUILD_DIR) =>
 // so the caller can skip, when a developer has no such tag.
 export const releasedBuild = (tag) => {
   try {
-    const dir = mkdtempSync(join(tmpdir(), "alps-release-"));
+    const dir = tempDir("alps-release-");
     const archive = execFileSync("git", ["-C", root, "archive", tag, "build"], { maxBuffer: 64 * 1024 * 1024 });
     execFileSync("tar", ["-x", "-C", dir], { input: archive });
     return join(dir, "build");
