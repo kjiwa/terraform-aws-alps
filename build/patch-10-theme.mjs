@@ -14,7 +14,8 @@
 // /fonts/<file> and declared here. Its suite, {name, url, apps: [{name, url}]}, makes the
 // header the suite's bar, titles the tab "<title> - <name>" and shows the sign-in card
 // under the same bar. The suite's kit, suite.css, sets the scale of the bar, menus, buttons
-// and cards, and the radius and text size of upstream's buttons and inputs.
+// and cards, the radius and text size of upstream's buttons and inputs, and gives every
+// button and field the page's font.
 //
 // Alps sets its colours as inline styles from THEME_BUNDLES at runtime, which beat any
 // stylesheet, so the bundles are edited rather than overridden.

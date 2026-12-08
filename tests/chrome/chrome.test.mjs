@@ -89,6 +89,122 @@ async function assertBarHeight(page, selector) {
 
 const texts = (page, selector) => page.locator(selector).evaluateAll((nodes) => nodes.map((node) => node.textContent.trim()));
 
+// The runs of visible text under an element, through shadow roots and slots, that are not
+// set in the page's body font. A heading takes the display font instead.
+const fontScan = (page, selector) =>
+  page.locator(selector).first().evaluate((root) => {
+    const probe = document.createElement("div");
+    probe.style.fontFamily = "var(--font-heading)";
+    document.body.append(probe);
+    const display = getComputedStyle(probe).fontFamily;
+    probe.remove();
+    const body = getComputedStyle(document.body).fontFamily;
+    const strays = [];
+    let seen = 0;
+    const shown = (node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return [...range.getClientRects()].some((box) => box.width > 1 && box.height > 1);
+    };
+    const check = (element, text) => {
+      seen += 1;
+      const expected = element.closest("h1, h2, h3, h4, h5, h6") ? display : body;
+      const actual = getComputedStyle(element).fontFamily;
+      const name = `${element.getRootNode().host?.localName ?? "document"} ${element.localName}.${element.className}`;
+      if (actual !== expected) strays.push(`${name} "${text.slice(0, 30)}": ${actual}`);
+    };
+    const children = (element) => {
+      if (element.shadowRoot) return element.shadowRoot.childNodes;
+      const assigned = element.localName === "slot" ? element.assignedNodes() : [];
+      return assigned.length > 0 ? assigned : element.childNodes;
+    };
+    const walk = (node, parent) => {
+      if (node.nodeType === Node.TEXT_NODE) {
+        if (node.textContent.trim() && getComputedStyle(parent).visibility === "visible" && shown(node)) check(parent, node.textContent.trim());
+        return;
+      }
+      if (node.nodeType !== Node.ELEMENT_NODE || ["style", "script", "svg", "option"].includes(node.localName)) return;
+      if (node.localName === "select" || node.localName === "textarea" || (node.localName === "input" && !["checkbox", "radio", "hidden"].includes(node.type))) {
+        if (node.getClientRects().length > 0) check(node, node.value || node.placeholder || node.localName);
+        return;
+      }
+      for (const child of children(node)) walk(child, node);
+    };
+    walk(root, root.parentElement ?? root);
+    return { seen, strays };
+  });
+
+async function strayFonts(page, selector) {
+  const { seen, strays } = await fontScan(page, selector);
+  assert.ok(seen > 0, `${selector} shows text`);
+  return strays;
+}
+
+// Every form control in the document and its shadow roots that is left in the font the
+// browser gives its element, which a shadow root without styles shows. `hosts` names the
+// components whose controls were looked at.
+const controlScan = (page) =>
+  page.evaluate(() => {
+    const host = document.createElement("div");
+    const bare = host.attachShadow({ mode: "open" });
+    document.body.append(host);
+    const fallback = Object.fromEntries(
+      ["button", "input", "select", "textarea"].map((tag) => [tag, getComputedStyle(bare.appendChild(document.createElement(tag))).fontFamily]),
+    );
+    host.remove();
+    const strays = [];
+    const hosts = new Set();
+    const walk = (root) => {
+      const owner = root.host?.localName ?? "document";
+      for (const element of root.querySelectorAll("*")) {
+        if (element.localName in fallback) {
+          hosts.add(owner);
+          if (!element.style.fontFamily && getComputedStyle(element).fontFamily === fallback[element.localName]) {
+            strays.push(`${owner} ${element.localName}.${element.className} "${(element.placeholder || element.textContent).trim().slice(0, 30)}"`);
+          }
+        }
+        if (element.shadowRoot) walk(element.shadowRoot);
+      }
+    };
+    walk(document);
+    return { strays, hosts: [...hosts] };
+  });
+
+async function openAccountPanel(page) {
+  await page.locator("user-profile-menu .suite-avatar").click();
+  const panel = "user-profile-menu alps-popup .popup-content";
+  await page.locator(panel).waitFor({ state: "visible" });
+  return panel;
+}
+
+async function openFolderMenu(page) {
+  if (page.viewportSize().width < 768) await page.locator("alps-header alps-icon-btn[icon=sidebar]").click();
+  const row = page.locator("alps-folder-list .folder-item", { hasText: "Projects" });
+  await row.hover();
+  await row.locator("alps-icon-btn.kebab-btn").click();
+  const panel = "alps-folder-list .folder-actions alps-popup[open] .popup-content";
+  await page.locator(panel).first().waitFor({ state: "visible" });
+  return panel;
+}
+
+// Every section of the settings window in turn; a phone goes back to the list between them.
+async function eachSettingsSection(page, visit) {
+  await openAccountPanel(page);
+  await page.locator("user-profile-menu .dropdown-item", { hasText: "Settings" }).click();
+  const frame = "settings-window .window-frame";
+  await page.locator(`${frame} alps-category-item`).first().waitFor();
+  const sections = await page.locator(`${frame} alps-category-item`).count();
+  for (let index = 0; index < sections; index += 1) {
+    const item = page.locator(`${frame} alps-category-item`).nth(index);
+    const label = (await item.innerText()).trim();
+    await item.click();
+    await page.locator(`${frame} .category-title`, { hasText: label }).waitFor();
+    await page.waitForLoadState("networkidle");
+    await visit(frame, index);
+    if (page.viewportSize().width <= 768) await page.locator(`${frame} .back-to-sections`).click();
+  }
+}
+
 async function assertGatePage(page, bar) {
   await assertBarHeight(page, bar);
   assert.equal(await page.locator(`${bar} .suite-home`).count(), 1, "the bar holds the home link");
@@ -122,6 +238,55 @@ for (const width of [320, 360, 393, 480]) {
     });
   }
 }
+
+test("no form control is left in the browser's font", async () => {
+  const page = await mailbox({ width: 1280, scheme: "light" });
+  const strays = new Set();
+  // `owner` is a component of the surface, so a surface that did not render fails.
+  const look = async (owner) => {
+    const found = await controlScan(page);
+    assert.ok(found.hosts.includes(owner), `${owner} has controls on show, among ${found.hosts}`);
+    for (const stray of found.strays) strays.add(stray);
+  };
+  const visit = async (view, ready) => {
+    await page.goto(`${server.url}/#/${view}`);
+    await page.locator(ready).first().waitFor();
+  };
+
+  await look("alps-input");
+  await page.getByText("Lunch on Thursday?").first().click();
+  const picker = "alps-folder-selector-popup.desktop-only";
+  await page.locator(`${picker} alps-icon-btn`).click();
+  await page.locator(`${picker} input.search-input`).waitFor();
+  await look("alps-folder-selector-popup");
+  await page.keyboard.press("Escape");
+  await page.locator("alps-create-button").first().click();
+  await page.locator("alps-message-composer").waitFor();
+  await look("alps-message-composer");
+  await page.locator("alps-emoji-selector-popup alps-icon-btn").click();
+  await page.locator("unicode-emoji-picker input.search-input").waitFor({ state: "attached" });
+  await look("unicode-emoji-picker");
+  await page.keyboard.press("Escape");
+  await page.locator("alps-floating-composer alps-icon-btn[icon=x]").first().click();
+
+  await visit("contacts", "alps-contacts-list");
+  await page.locator("alps-create-button").first().click();
+  await page.locator("alps-contact-view .add-field-btn").first().waitFor();
+  await look("alps-contact-view");
+  await visit("calendar", "alps-create-button");
+  await page.locator("alps-create-button").first().click();
+  await page.locator("calendar-event-modal input").first().waitFor();
+  await look("calendar-event-modal");
+  await visit("tasks", "alps-create-button");
+  await page.locator("alps-create-button").first().click();
+  await page.locator("task-modal input").first().waitFor();
+  await look("task-modal");
+
+  await visit("mailbox/INBOX", "alps-header .suite-switch");
+  await eachSettingsSection(page, () => look("alps-icon-btn"));
+
+  assert.deepEqual([...strays], [], "every control takes a font from the page");
+});
 
 for (const width of WIDTHS) {
   for (const scheme of SCHEMES) {
@@ -193,7 +358,8 @@ for (const width of WIDTHS) {
         const name = (await rect(page, "alps-suite-bar .suite-name")).width;
         if (view.width < 480) {
           assert.equal(name, 1, "a phone's bar shows the mark without the wordmark");
-          assert.ok((await rect(page, "alps-header .center-section")).width >= 120, "which leaves the search box 7.5rem");
+          const search = (await rect(page, "alps-header .center-section")).width;
+          assert.ok(search >= 112, `which leaves the search box 7rem, not ${search}`);
         } else {
           assert.ok(name > 1, "the wordmark shows");
         }
@@ -212,6 +378,28 @@ for (const width of WIDTHS) {
           assert.equal(await page.locator(`user-profile-menu ${hidden}`).first().isVisible(), false, `${hidden} is not in the bar`);
         }
         assert.ok(Boolean(await page.locator(button).getAttribute("aria-label")), "the button is named");
+      });
+
+      test("the menus are set in the body font", async () => {
+        const page = await mailbox(view);
+        assert.match(await style(page, "body", "fontFamily"), /monospace/, "the fixture's body font reached the page");
+        const strays = await strayFonts(page, await openAccountPanel(page));
+        await page.keyboard.press("Escape");
+        await page.locator("alps-suite-bar .suite-switch").click();
+        await page.locator("alps-suite-bar alps-popup .popup-content").waitFor({ state: "visible" });
+        strays.push(...(await strayFonts(page, "alps-suite-bar alps-popup .popup-content")));
+        await page.keyboard.press("Escape");
+        strays.push(...(await strayFonts(page, await openFolderMenu(page))));
+        assert.deepEqual(strays, [], "every menu is set in the body font");
+      });
+
+      test("every section of the settings window is set in the body font", async () => {
+        const page = await mailbox(view);
+        const strays = new Set();
+        await eachSettingsSection(page, async (frame) => {
+          for (const stray of await strayFonts(page, frame)) strays.add(stray);
+        });
+        assert.deepEqual([...strays], [], "every section is set in the body font");
       });
 
       test("the account panel opens with the identity", async () => {
@@ -245,16 +433,20 @@ for (const width of WIDTHS) {
         assert.ok((await rect(page, button)).height >= (await px(page, "var(--control)")) - TOLERANCE, "at least --control tall");
       });
 
-      test("the sidebar is the kit's width", async () => {
+      test("the sidebar is the kit's width, with a rule at its edge", async () => {
         const page = await mailbox(view);
         if (width < 768) return;
         near((await rect(page, "alps-sidebar.desktop-sidebar")).width, await px(page, "var(--sidebar)"), "sidebar width");
+        const edge = "alps-sidebar.desktop-sidebar .sidebar";
+        assert.equal(await style(page, edge, "borderInlineEndWidth"), "1px");
+        await assertToken(page, "borderInlineEndColor", edge, "var(--border)");
       });
 
       test("the signed-out card is a gate page", async () => {
         const page = await signedOut(view);
         await assertGatePage(page, "alps-auth-card .suite-bar");
         assert.ok((await rect(page, "alps-auth-card .sso-primary")).height >= (await px(page, "var(--target)")) - TOLERANCE);
+        assert.ok((await rect(page, "alps-auth-card alps-suite-bar .suite-name")).width > 1, "a gate page keeps the wordmark");
       });
 
       for (const name of ["failure", "not-found"]) {

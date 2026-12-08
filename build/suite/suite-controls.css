@@ -1,0 +1,4 @@
+/* Buttons and fields take their text's font. At zero specificity, any rule of a component's wins. */
+:where(button, input, select, textarea) {
+  font-family: inherit;
+}
