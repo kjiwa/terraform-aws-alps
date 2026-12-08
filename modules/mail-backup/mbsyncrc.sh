@@ -1,6 +1,11 @@
 #!/bin/sh
-# The mbsync configuration, sourced by backup.sh and scripts/mail-restore.sh.
+# The mbsync configuration and the handle rule, sourced by backup.sh and
+# scripts/mail-restore.sh.
 # shellcheck shell=sh
+
+is_mailbox_handle() {
+  printf '%s\n' "$1" | LC_ALL=C grep -qE '^[a-z0-9][a-z0-9._+-]*$'
+}
 
 # print_mbsyncrc IMAP_HOST REGION PARAMETER_PREFIX MAIL_DOMAIN HANDLE...
 # Arguments are written as they stand, some into a command, so callers validate

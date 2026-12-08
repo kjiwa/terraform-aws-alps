@@ -86,15 +86,6 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
   depends_on = [aws_s3_bucket_versioning.this]
 }
 
-# Dropped from state, not deleted: the object stays in the bucket.
-removed {
-  from = aws_s3_object.mbsyncrc
-
-  lifecycle {
-    destroy = false
-  }
-}
-
 resource "aws_s3_object" "script" {
   bucket  = aws_s3_bucket.this.id
   key     = "config/backup.sh"

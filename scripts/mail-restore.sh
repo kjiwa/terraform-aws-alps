@@ -28,7 +28,12 @@ _matches() {
 # The address becomes a directory that `sync --delete` writes into, and part of
 # the command that reads the password.
 _require_address() {
-  _matches "$1" '^[a-z0-9][a-z0-9._+-]*@[a-z0-9][a-z0-9.-]*$' || die "not a mailbox address: $1"
+  case "$1" in
+  *@*) ;;
+  *) die "not a mailbox address: $1" ;;
+  esac
+  is_mailbox_handle "${1%@*}" && _matches "${1##*@}" '^[a-z0-9][a-z0-9.-]*$' ||
+    die "not a mailbox address: $1"
 }
 
 # _setting SETTINGS KEY PATTERN: prints KEY's value. It is read as data and

@@ -28,7 +28,7 @@ _list_handles() {
     --query 'Parameters[].Name' --output text)" || return 1
   for _list_handles_name in $_list_handles_names; do
     # The handle becomes a directory, a channel and part of the password command.
-    if printf '%s\n' "${_list_handles_name##*/}" | LC_ALL=C grep -qE '^[a-z0-9][a-z0-9._+-]*$'; then
+    if is_mailbox_handle "${_list_handles_name##*/}"; then
       printf '%s\n' "${_list_handles_name##*/}"
     else
       printf 'skipping %s: not a mailbox handle\n' "$_list_handles_name" >&2
