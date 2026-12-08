@@ -19,7 +19,7 @@ A person signs in once at the portal. The webmail then opens their mailbox witho
 
 ## One app of a suite
 
-Set `suite` to the suite's `name`, its home `url` and its `apps`, each a `name` and `url`, and `suite_css` to the suite kit, the stylesheet that every app of the suite shares. The portal module returns it as its `suite_css` output; the module refuses a `suite` without it, and a kit that does not start with the line `/* suite-kit 1 */`.
+Set `suite` to the suite's `name`, its home `url` and its `apps`, each a `name` and `url`, and `suite_css` to the suite kit, the stylesheet that every app of the suite shares. The portal module returns it as its `suite_css` output, from passkey-portal 0.12.0; the module refuses a `suite` without it, a kit that does not start with the line `/* suite-kit 1 */`, and an older kit, which declares no sidebar row colours.
 
 ```hcl
   title     = "Mail"
@@ -35,7 +35,7 @@ Set `suite` to the suite's `name`, its home `url` and its `apps`, each a `name` 
 ```
 
 - The header's logo becomes the suite's mark and name, linking to `url`, then one menu button that names this app: its menu lists Home and the apps in the order given, with the app named like `title` marked current. The button is the same at every width.
-- The header, menus, buttons, inputs and cards take their scale from the kit: the account button is a square of the first two characters of the handle, with the name and address at the top of its panel; the section tabs are the kit's links; the sidebar is `--sidebar` wide by default.
+- The header, menus, buttons, inputs and cards take their scale from the kit: the account button is a square of the first two characters of the handle, with the name and address at the top of its panel; the section tabs are the kit's links; the sidebar is `--sidebar` wide by default, and its lists, as the settings sections, are the kit's sidebar rows.
 - The sign-in cards and the bridge's failure and not-found pages are gate pages: a bar with the home link only, and the kit's card.
 - Sign Out goes to `<url>#/sign-out`, which the suite's home must handle by ending single sign-on. An idle sign-out shows a "Signed out" card instead.
 - `fonts` are served by the webmail itself; name their families in `theme_css`'s `--font-body` and `--font-display`.

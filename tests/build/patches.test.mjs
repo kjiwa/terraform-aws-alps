@@ -422,8 +422,31 @@ const ALPS_BUTTON = `${COMPONENTS}/alps-button.ts`;
 const USER_MENU = `${COMPONENTS}/user-profile-menu.ts`;
 const MAILBOX_PAGE = "frontend/src/pages/mailbox-page.ts";
 const INDEX_CSS = "frontend/src/index.css";
+const FOLDER_LIST = `${COMPONENTS}/folder-list.ts`;
+const CATEGORY_ITEM = `${COMPONENTS}/alps-category-item.ts`;
+const CONTACTS_CATEGORIES = "plugins/carddav/frontend/contacts-categories.ts";
+const TASKS_PAGE = "plugins/caldav/frontend/tasks-page.ts";
+const CALENDAR_PAGE = "plugins/caldav/frontend/calendar-page.ts";
+const NAV_STYLES = [
+  [FOLDER_LIST, "suiteFolderStyles", "./suite-nav-styles"],
+  [CATEGORY_ITEM, "suiteSectionStyles", "./suite-nav-styles"],
+  [CONTACTS_CATEGORIES, "suiteCategoryStyles", "../../../frontend/src/components/suite-nav-styles"],
+  [TASKS_PAGE, "suiteTaskStyles", "../../../frontend/src/components/suite-nav-styles"],
+  [CALENDAR_PAGE, "suiteCalendarStyles", "../../../frontend/src/components/suite-nav-styles"],
+];
 const suiteSettings = (extra = {}) => ({ "settings.json": JSON.stringify({ ...SETTINGS, suite: SUITE, ...extra }) });
 const suiteConfig = (tree) => JSON.parse(read(tree, SUITE_CONFIG).match(/export const SUITE = (\{[\s\S]*\});/)[1]);
+
+// The stylesheet less its `@media (hover: hover)` blocks, each to the brace that closes it.
+const withoutHoverQueries = (styles) => {
+  const [head, ...blocks] = styles.split("@media (hover: hover) {");
+  return blocks.reduce((out, block) => {
+    let depth = 1;
+    let end = 0;
+    for (; end < block.length && depth > 0; end += 1) depth += { "{": 1, "}": -1 }[block[end]] ?? 0;
+    return out + block.slice(end);
+  }, head);
+};
 
 describe("patch-10-theme.mjs with a suite", { skip: skip() }, () => {
   const PATCH = ["patch-10-theme.mjs"];
@@ -468,13 +491,15 @@ describe("patch-10-theme.mjs with a suite", { skip: skip() }, () => {
 
   test("leaves the header, the card and the page text alone without a suite", () => {
     const { tree } = patched(PATCH, { "settings.json": JSON.stringify({ ...SETTINGS, suite: null, fonts: [] }) });
-    for (const file of [ALPS_HEADER, AUTH_CARD, LOGIN_PAGE, ALPS_POPUP, USER_MENU, MAILBOX_PAGE, INDEX_CSS]) {
+    for (const file of [ALPS_HEADER, AUTH_CARD, LOGIN_PAGE, ALPS_POPUP, USER_MENU, MAILBOX_PAGE, INDEX_CSS, FOLDER_LIST, CATEGORY_ITEM, CONTACTS_CATEGORIES]) {
       assert.equal(read(tree, file), read(pristine, file), file);
     }
     assert.equal(read(tree, ALPS_BUTTON), read(pristine, ALPS_BUTTON));
     assert.match(read(tree, "frontend/index.html"), /Alps Webmail requires JavaScript/);
     assert.ok(!existsSync(join(tree, SUITE_CONFIG)));
     assert.ok(!existsSync(join(tree, `${COMPONENTS}/suite-kit.ts`)));
+    assert.ok(!existsSync(join(tree, `${COMPONENTS}/suite-nav-styles.ts`)));
+    for (const file of [TASKS_PAGE, CALENDAR_PAGE]) assert.doesNotMatch(read(tree, file), /suite/, file);
     assert.ok(!existsSync(join(tree, "frontend/public/fonts")));
   });
 
@@ -497,6 +522,11 @@ describe("patch-10-theme.mjs with a suite", { skip: skip() }, () => {
     [USER_MENU, (t) => t.replace("querySelector('alps-icon-btn[slot=\"trigger\"]')", "querySelector('alps-icon-btn')")],
     [USER_MENU, (t) => t.replace(".user-info {\n        gap: 0;", ".user-info {\n        gap: 1px;")],
     [MAILBOX_PAGE, (t) => t.replace("const SIDEBAR_WIDTH_DEFAULT = 250;", "const SIDEBAR_WIDTH_DEFAULT = 260;")],
+    [FOLDER_LIST, (t) => t.replace(".caret-icon svg {\n      width: 12px;", ".caret-icon svg {\n      width: 13px;")],
+    [CATEGORY_ITEM, (t) => t.replace("white-space: nowrap;\n    }\n  `];", "white-space: nowrap;\n    }\n    /* x */\n  `];")],
+    [CONTACTS_CATEGORIES, (t) => t.replace("fill: currentColor;\n    }\n  `];", "fill: currentColor;\n    }\n    /* x */\n  `];")],
+    [TASKS_PAGE, (t) => t.replace("font-size: 18px;\n                }\n            }\n        `,", "font-size: 18px;\n                }\n            }\n            /* x */\n        `,")],
+    [CALENDAR_PAGE, (t) => t.replace("position: relative;\n        }\n    `];", "position: relative;\n        }\n        /* x */\n    `];")],
   ]) {
     test(`fails when ${file} lost an anchor`, () => {
       const tree = copyTree(pristine);
@@ -508,6 +538,22 @@ describe("patch-10-theme.mjs with a suite", { skip: skip() }, () => {
       assert.ok(result.stderr.includes(file), result.stderr);
     });
   }
+
+  test("appends the sidebar row styles to every sidebar list", () => {
+    const { tree } = patched(PATCH, suiteSettings());
+    for (const [file, name, from] of NAV_STYLES) {
+      const text = read(tree, file);
+      assert.match(text, new RegExp(`\`, ${name}\\s*\\];`), file);
+      assert.ok(text.startsWith(`import { ${name} } from '${from}';\n`), file);
+    }
+    assert.ok(existsSync(join(tree, `${COMPONENTS}/suite-nav-styles.ts`)));
+  });
+
+  test("styles a row's hover only where the screen has hover", () => {
+    const styles = readFileSync(join(BUILD_DIR, "suite/suite-nav-styles.ts"), "utf8");
+    assert.match(styles, /:hover/);
+    assert.doesNotMatch(withoutHoverQueries(styles), /:hover/);
+  });
 
   test("takes the kit: its text beside the aliases that point it at Alps's colours, and as a stylesheet", () => {
     const { tree } = patched(PATCH, { ...suiteSettings(), "suite.css": `${SUITE_KIT}.suite-home { color: red; }\n` });

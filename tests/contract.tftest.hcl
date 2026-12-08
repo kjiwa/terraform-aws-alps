@@ -468,7 +468,7 @@ run "suite_and_fonts_reach_the_build_and_the_bridge" {
 
   variables {
     theme_css = ":root { --accent: #0f7a3a; }"
-    suite_css = "/* suite-kit 1 */\n.suite-bar { color: red; }"
+    suite_css = "/* suite-kit 1 */\n:root { --nav-current: red; }\n.suite-bar { color: red; }"
     suite = {
       name = "Example"
       url  = "https://example.test/"
@@ -512,7 +512,7 @@ run "rejects_suite_url_that_is_not_a_path_or_https" {
   command = plan
 
   variables {
-    suite_css = "/* suite-kit 1 */"
+    suite_css = "/* suite-kit 1 */\n:root { --nav-current: red; }"
     suite     = { name = "Example", url = "javascript:alert(1)" }
   }
 
@@ -523,7 +523,7 @@ run "rejects_suite_path_url" {
   command = plan
 
   variables {
-    suite_css = "/* suite-kit 1 */"
+    suite_css = "/* suite-kit 1 */\n:root { --nav-current: red; }"
     suite     = { name = "Example", url = "/" }
   }
 
@@ -534,7 +534,7 @@ run "rejects_unnamed_suite_app" {
   command = plan
 
   variables {
-    suite_css = "/* suite-kit 1 */"
+    suite_css = "/* suite-kit 1 */\n:root { --nav-current: red; }"
     suite     = { name = "Example", url = "https://example.test/", apps = [{ name = "", url = "https://docs.example.test/" }] }
   }
 
@@ -555,7 +555,17 @@ run "rejects_kit_of_another_version" {
   command = plan
 
   variables {
-    suite_css = "/* suite-kit 2 */\n.suite-bar {}"
+    suite_css = "/* suite-kit 2 */\n:root { --nav-current: red; }"
+  }
+
+  expect_failures = [var.suite_css]
+}
+
+run "rejects_kit_without_the_sidebar_row_colours" {
+  command = plan
+
+  variables {
+    suite_css = "/* suite-kit 1 */\n.suite-bar {}"
   }
 
   expect_failures = [var.suite_css]
@@ -565,7 +575,7 @@ run "rejects_kit_that_closes_the_style_element" {
   command = plan
 
   variables {
-    suite_css = "/* suite-kit 1 */\n</style><script>alert(1)</script>"
+    suite_css = "/* suite-kit 1 */\n:root { --nav-current: red; }\n</style><script>alert(1)</script>"
   }
 
   expect_failures = [var.suite_css]

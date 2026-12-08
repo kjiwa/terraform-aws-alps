@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { chromium } from "playwright";
+import { FIXTURE_THEME } from "./fixture.mjs";
 import { serve, USER } from "./serve.mjs";
 
 const WIDTHS = [393, 1280];
@@ -26,7 +27,7 @@ after(async () => {
 
 // `heard` collects the console's messages from before the page loads.
 async function open({ width, scheme, path, ready, signedIn = false, notice, heard }) {
-  const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme, locale: "en-US" });
+  const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme, locale: "en-US", reducedMotion: "reduce" });
   if (signedIn) await context.addCookies([{ name: "alps_logged_in", value: "1", url: server.url }]);
   if (notice) await context.addInitScript((value) => sessionStorage.setItem("alps-login-notice", value), notice);
   const page = await context.newPage();
@@ -205,6 +206,95 @@ async function eachSettingsSection(page, visit) {
   }
 }
 
+// The sidebar of each section, a current row and another, and how to know it is drawn.
+const SIDEBARS = [
+  { view: "mailbox/INBOX", current: '.folder-item[title="Inbox"]', other: '.folder-item[title="Drafts"]' },
+  { view: "contacts", current: ".category-item >> nth=0", other: ".category-item >> nth=1" },
+  { view: "tasks", current: 'button.nav-item[data-list="all"]', other: 'button.nav-item[data-list="today"]' },
+];
+const CALENDAR_ROW = ".calendar-item";
+
+// On a phone the sidebar is a drawer.
+async function openSidebar(page, view, ready) {
+  if (!page.url().endsWith(`#/${view}`)) await page.goto(`${server.url}/#/${view}`);
+  if (page.viewportSize().width < 768) await page.locator("alps-header alps-icon-btn[icon=sidebar]:visible").click();
+  await page.locator(ready).first().waitFor();
+}
+
+async function assertNavBox(page, selector) {
+  await assertToken(page, "borderTopLeftRadius", selector, "var(--radius)");
+  await assertToken(page, "borderTopRightRadius", selector, "var(--radius)");
+  await assertToken(page, "paddingLeft", selector, "var(--space-2)");
+  await assertToken(page, "paddingRight", selector, "var(--space-2)");
+  await assertToken(page, "marginBottom", selector, "var(--space-1)");
+  assert.equal(await style(page, selector, "boxShadow"), "none", `${selector} casts no shadow`);
+  const height = (await rect(page, selector)).height;
+  assert.ok(height >= (await px(page, "var(--target)")) - TOLERANCE, `${selector} is a target tall, not ${height}`);
+}
+
+async function assertNavRow(page, selector, current) {
+  await assertToken(page, "backgroundColor", selector, current ? "var(--nav-current)" : "transparent");
+  await assertToken(page, "color", selector, current ? "var(--nav-current-text)" : "var(--text)");
+  assert.equal(await style(page, selector, "fontWeight"), current ? "600" : "400", `${selector} weight`);
+  await assertToken(page, "fontSize", selector, "var(--text-control)");
+  await assertNavBox(page, selector);
+}
+
+// Reduced motion leaves every property a transition of a few microseconds, which a
+// computed style read before the next frame still shows at its start.
+const settle = (page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+
+async function assertHover(page, selector) {
+  await page.locator(selector).first().hover();
+  await settle(page);
+  await assertToken(page, "backgroundColor", selector, "var(--nav-hover)");
+}
+
+// The ring sits inside the row, where a scrolling sidebar cannot clip it. A key press
+// first, so that the browser draws the focus it is then given.
+async function assertRing(page, row, control = row) {
+  await page.keyboard.press("Shift");
+  await page.locator(control).first().focus();
+  await settle(page);
+  assert.equal(await style(page, row, "outlineStyle"), "solid", `${row} shows a ring`);
+  assert.equal(await style(page, row, "outlineWidth"), "3px");
+  assert.equal(await style(page, row, "outlineOffset"), "-3px");
+  await assertToken(page, "outlineColor", row, "var(--focus)");
+}
+
+// The WCAG ratio of an element's text to what is painted behind it, each fill composited
+// from the document down, whatever colour space it is written in.
+const contrast = (page, selector) =>
+  page.locator(selector).first().evaluate((node) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const draw = canvas.getContext("2d", { willReadFrequently: true });
+    const paint = (color) => {
+      draw.fillStyle = color;
+      draw.fillRect(0, 0, 1, 1);
+    };
+    const luminance = () => {
+      const [r, g, b] = [...draw.getImageData(0, 0, 1, 1).data].map((value) => {
+        const channel = value / 255;
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const fills = [];
+    for (let element = node; element; element = element.parentElement ?? element.getRootNode().host) {
+      fills.unshift(getComputedStyle(element).backgroundColor);
+    }
+    paint("#ffffff");
+    fills.forEach(paint);
+    const behind = luminance();
+    paint(getComputedStyle(node).color);
+    const text = luminance();
+    return (Math.max(text, behind) + 0.05) / (Math.min(text, behind) + 0.05);
+  });
+
+const themeColor = (name, scheme) =>
+  FIXTURE_THEME.match(new RegExp(`--${name}: light-dark\\((#\\w+), (#\\w+)\\)`))[scheme === "light" ? 1 : 2];
+
 async function assertGatePage(page, bar) {
   await assertBarHeight(page, bar);
   assert.equal(await page.locator(`${bar} .suite-home`).count(), 1, "the bar holds the home link");
@@ -238,6 +328,20 @@ for (const width of [320, 360, 393, 480]) {
     });
   }
 }
+
+test("a screen without hover gets no row hover", async () => {
+  const context = await browser.newContext({ viewport: { width: 393, height: 900 }, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
+  await context.addCookies([{ name: "alps_logged_in", value: "1", url: server.url }]);
+  const page = await context.newPage();
+  page.setDefaultTimeout(4000);
+  await page.goto(`${server.url}/#/mailbox/INBOX`);
+  const row = '.folder-item[title="Drafts"]';
+  await openSidebar(page, "mailbox/INBOX", row);
+  assert.equal(await page.evaluate(() => matchMedia("(hover: none)").matches), true, "the context has no hover");
+  await page.locator(row).first().hover();
+  await settle(page);
+  await assertToken(page, "backgroundColor", row, "transparent");
+});
 
 test("no form control is left in the browser's font", async () => {
   const page = await mailbox({ width: 1280, scheme: "light" });
@@ -295,7 +399,7 @@ for (const width of WIDTHS) {
 
       test("the kit declares its scale", async () => {
         const page = await mailbox(view);
-        for (const name of ["--space-3", "--text-md", "--text-sm", "--radius", "--mark", "--bar", "--target", "--menu-width", "--gate-width", "--sidebar", "--control", "--text-control"]) {
+        for (const name of ["--space-3", "--text-md", "--text-sm", "--radius", "--mark", "--bar", "--target", "--menu-width", "--gate-width", "--sidebar", "--control", "--text-control", "--nav-hover", "--nav-current", "--nav-current-text"]) {
           assert.notEqual(await token(page, name), "", `${name} is declared`);
         }
         assert.equal(await token(page, "--sidebar"), "16rem");
@@ -440,6 +544,153 @@ for (const width of WIDTHS) {
         const edge = "alps-sidebar.desktop-sidebar .sidebar";
         assert.equal(await style(page, edge, "borderInlineEndWidth"), "1px");
         await assertToken(page, "borderInlineEndColor", edge, "var(--border)");
+      });
+
+      test("the sidebar row colours are mixed from the theme", async () => {
+        const page = await mailbox(view);
+        const [bg, text, accent] = ["bg", "text", "accent"].map((name) => themeColor(name, scheme));
+        for (const [name, mix] of [
+          ["--nav-hover", `color-mix(in srgb, ${text} 7%, transparent)`],
+          ["--nav-current", `color-mix(in srgb, ${accent} 14%, ${bg})`],
+          ["--nav-current-text", `color-mix(in srgb, ${accent} 80%, ${text})`],
+        ]) {
+          assert.equal(await resolved(page, "backgroundColor", `var(${name})`), await resolved(page, "backgroundColor", mix), name);
+        }
+      });
+
+      for (const { view: section, current, other } of SIDEBARS) {
+        test(`the ${section} sidebar's rows are the kit's`, async () => {
+          const page = await mailbox(view);
+          await openSidebar(page, section, current);
+          await assertNavRow(page, current, true);
+          await assertNavRow(page, other, false);
+          await assertHover(page, other);
+          await page.locator(current).first().hover();
+          await settle(page);
+          await assertNavRow(page, current, true);
+        });
+      }
+
+      test("the count on the current row is legible", async () => {
+        const page = await mailbox(view);
+        await openSidebar(page, "mailbox/INBOX", '.folder-item[title="Inbox"]');
+        const folder = await contrast(page, '.folder-item[title="Inbox"] .folder-badge');
+        assert.ok(folder >= 4.5, `the folder's count is ${folder.toFixed(2)}:1`);
+        const other = await mailbox(view);
+        await openSidebar(other, "contacts", ".category-item");
+        await other.locator(".category-control >> nth=1").click();
+        if (width < 768) await other.locator("alps-header alps-icon-btn[icon=sidebar]:visible").click();
+        await other.locator(".category-item.active .category-badge").waitFor();
+        await settle(other);
+        const category = await contrast(other, ".category-item.active .category-badge");
+        assert.ok(category >= 4.5, `the category's count is ${category.toFixed(2)}:1`);
+        const third = await mailbox(view);
+        const count = 'button.nav-item[data-list="all"] .count';
+        await openSidebar(third, "tasks", count);
+        await assertToken(third, "color", count, "var(--nav-current-text)");
+        const task = await contrast(third, count);
+        assert.ok(task >= 4.5, `the task list's count is ${task.toFixed(2)}:1`);
+      });
+
+      test("a task list's row is a sidebar row", async () => {
+        const page = await mailbox(view);
+        await openSidebar(page, "tasks", "button.nav-item.task-list");
+        await assertNavRow(page, "button.nav-item.task-list", false);
+      });
+
+      test("a calendar's row takes the sidebar row's box and hover", async () => {
+        const page = await mailbox(view);
+        await openSidebar(page, "calendar", CALENDAR_ROW);
+        await assertNavBox(page, CALENDAR_ROW);
+        await assertHover(page, CALENDAR_ROW);
+        await assertRing(page, CALENDAR_ROW, `${CALENDAR_ROW} .calendar-control`);
+        // At the default root size the kit's text and Alps's 14px agree. Without reduced
+        // motion's transitions, which a change of root size sets off at every level.
+        await page.emulateMedia({ reducedMotion: "no-preference" });
+        await page.evaluate(() => { document.documentElement.style.fontSize = "20px"; });
+        await settle(page);
+        await assertToken(page, "fontSize", `${CALENDAR_ROW} .calendar-control span`, "var(--text-control)");
+      });
+
+      test("every sidebar row shows the keyboard's ring", async () => {
+        const page = await mailbox(view);
+        await openSidebar(page, "mailbox/INBOX", '.folder-item[title="Drafts"]');
+        await assertRing(page, '.folder-item[title="Drafts"]', '.folder-item[title="Drafts"] .folder-name');
+        await assertRing(page, '.folder-item[title="Inbox"]', '.folder-item[title="Inbox"] .folder-name');
+        await assertRing(page, "button.folder-item.more-row");
+        const other = await mailbox(view);
+        await openSidebar(other, "contacts", ".category-item");
+        await assertRing(other, ".category-item >> nth=1", ".category-control >> nth=1");
+        const third = await mailbox(view);
+        await openSidebar(third, "tasks", "button.nav-item");
+        await assertRing(third, 'button.nav-item[data-list="today"]');
+      });
+
+      test("nested folders keep their expander and are sidebar rows", async () => {
+        const page = await mailbox(view);
+        const parent = '.folder-item[title^="Projects"]';
+        await openSidebar(page, "mailbox/INBOX", parent);
+        const toggle = `${parent} .folder-toggle-btn`;
+        const child = '.folder-item[title="Planting plan"]';
+        await page.locator(toggle).click();
+        await page.locator(child).waitFor();
+        await assertNavRow(page, child, false);
+        const [row, button] = [await rect(page, parent), await rect(page, toggle)];
+        assert.ok(button.x >= row.x && button.y >= row.y && button.y + button.height <= row.y + row.height, "the expander is inside its row");
+        near(button.width, 30, "the expander keeps its width");
+        assert.ok((await rect(page, child)).x > row.x, "a child is indented");
+        await page.locator(`${child} .folder-toggle-btn`).click();
+        await page.locator('.folder-item[title="Seed orders"]').waitFor();
+        await page.locator(toggle).click();
+        await page.locator(child).waitFor({ state: "detached" });
+        await page.locator("button.folder-item.more-row").click();
+        await assertNavRow(page, '.folder-item[title="Old mailing lists"]', false);
+        // More is a control rather than a folder, and keeps its muted text.
+        const more = "button.folder-item.more-row";
+        await assertNavBox(page, more);
+        await assertToken(page, "fontSize", more, "var(--text-control)");
+        await assertToken(page, "color", more, "var(--muted)");
+      });
+
+      test("the settings list's rows are the kit's", async () => {
+        const page = await mailbox(view);
+        const row = (id) => `settings-window alps-category-item[data-category="${id}"]`;
+        const phone = width < 768;
+        await openAccountPanel(page);
+        await page.locator("user-profile-menu .dropdown-item", { hasText: "Settings" }).click();
+        await page.locator(row("general")).waitFor();
+        // Off the row that appeared under the pointer.
+        await page.mouse.move(0, 0);
+        await settle(page);
+        await assertNavRow(page, row("general"), !phone);
+        await assertNavRow(page, row("reading"), false);
+        await assertHover(page, row("reading"));
+        await assertRing(page, row("appearance"));
+        await page.locator(row("reading")).click();
+        if (phone) await page.locator("settings-window .back-to-sections").click();
+        await page.mouse.move(0, 0);
+        await settle(page);
+        await assertNavRow(page, row("reading"), !phone);
+        await assertNavRow(page, row("general"), false);
+      });
+
+      test("a collapsed sidebar shows each row's icon", async () => {
+        if (width < 768) return;
+        const page = await mailbox(view);
+        for (const [section, icon] of [
+          ["mailbox/INBOX", '.folder-item[title="Inbox"] .folder-icon'],
+          ["contacts", ".category-icon .icon"],
+          ["tasks", "button.nav-item svg"],
+          ["calendar", ".calendar-checkbox"],
+        ]) {
+          await openSidebar(page, section, icon);
+          const collapsed = page.locator("alps-sidebar[collapsed]:visible");
+          if (!(await collapsed.count())) await page.locator("alps-sidebar:visible .collapse-btn").click();
+          await collapsed.waitFor();
+          await page.mouse.move(900, 600);
+          await page.waitForTimeout(300);
+          near((await rect(page, `${icon}:visible`)).x, 8, `${section}'s icon sits 8px inside the strip`);
+        }
       });
 
       test("the signed-out card is a gate page", async () => {

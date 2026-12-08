@@ -7,7 +7,7 @@ import { PatchError, readInput, replaceOnce, rewrite } from "./edit.mjs";
 const COMPONENTS = "frontend/src/components";
 const SOURCES = [
   "alps-suite-bar.ts", "suite-app-styles.ts", "suite-controls.css", "suite-controls.ts", "suite-gate-styles.ts",
-  "suite-header-styles.ts",
+  "suite-header-styles.ts", "suite-nav-styles.ts",
 ];
 const KIT_VERSION_LINE = "/* suite-kit 1 */";
 
@@ -87,9 +87,12 @@ const patchIndexCss = (alpsDir, inputsDir, kit) =>
 
 const withImport = (text, name, from) => `import { ${name} } from '${from}';\n${text}`;
 
-// Appends a stylesheet to a component whose styles end with the named text.
-const addStyles = (text, tail, name, from) =>
-  withImport(replaceOnce(text, `${tail}\n  \`];`, `${tail}\n  \`, ${name}];`), name, from);
+// Appends a stylesheet to a component whose styles end with the named text, and then with
+// `close`, which differs with a component's indentation.
+const addStyles = (text, tail, name, from, close = "\n  `];") => {
+  const closed = close.replace(/,?(\s*)\];$/, `, ${name}$1];`);
+  return withImport(replaceOnce(text, `${tail}${close}`, `${tail}${closed}`), name, from);
+};
 
 const patchAppHeader = (alpsDir) =>
   rewrite(alpsDir, `${COMPONENTS}/app-header.ts`, (text) => {
@@ -216,6 +219,23 @@ const patchSidebarWidth = (alpsDir) =>
     replaceOnce(text, "const SIDEBAR_WIDTH_DEFAULT = 250;", "const SIDEBAR_WIDTH_DEFAULT = 256;"),
   );
 
+const NAV_STYLES = "../../../frontend/src/components/suite-nav-styles";
+
+// Every sidebar list: the file, what its styles end with, and the row styles it takes.
+const SIDEBARS = [
+  [`${COMPONENTS}/folder-list.ts`, "    .dropdown-item.submenu-trigger .caret-icon svg {\n      width: 12px;\n      height: 12px;\n    }", "suiteFolderStyles", "./suite-nav-styles"],
+  [`${COMPONENTS}/alps-category-item.ts`, "      text-overflow: ellipsis;\n      white-space: nowrap;\n    }", "suiteSectionStyles", "./suite-nav-styles"],
+  ["plugins/carddav/frontend/contacts-categories.ts", "      fill: currentColor;\n    }", "suiteCategoryStyles", NAV_STYLES],
+  ["plugins/caldav/frontend/tasks-page.ts", "                .toolbar h2 {\n                    font-size: 18px;\n                }\n            }", "suiteTaskStyles", NAV_STYLES, "\n        `,\n    ];"],
+  ["plugins/caldav/frontend/calendar-page.ts", "            overflow: hidden;\n            position: relative;\n        }", "suiteCalendarStyles", NAV_STYLES, "\n    `];"],
+];
+
+const patchSidebars = (alpsDir) => {
+  for (const [file, tail, name, from, close] of SIDEBARS) {
+    rewrite(alpsDir, file, (text) => addStyles(text, tail, name, from, close));
+  }
+};
+
 // `escapedTitle` is the title as it may be placed in HTML.
 export const patchSuite = (alpsDir, inputsDir, suite, title, escapedTitle) => {
   const kit = readKit(inputsDir);
@@ -230,5 +250,6 @@ export const patchSuite = (alpsDir, inputsDir, suite, title, escapedTitle) => {
   patchButton(alpsDir);
   patchUserMenu(alpsDir);
   patchSidebarWidth(alpsDir);
+  patchSidebars(alpsDir);
   patchNoscript(alpsDir, escapedTitle);
 };
