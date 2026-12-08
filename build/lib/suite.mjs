@@ -1,10 +1,29 @@
-// The suite settings.json names: who the webmail belongs to and the apps beside it.
+// The suite settings.json names: who the webmail belongs to and the apps beside it, and
+// the suite kit (suite.css) that shapes the header, the menus, the buttons and the cards.
 import { join } from "node:path";
 import { writeFileSync } from "node:fs";
 import { PatchError, readInput, replaceOnce, rewrite } from "./edit.mjs";
 
 const COMPONENTS = "frontend/src/components";
-const SOURCES = ["alps-suite-bar.ts", "suite-gate-styles.ts", "suite-header-styles.ts"];
+const SOURCES = ["alps-suite-bar.ts", "suite-app-styles.ts", "suite-gate-styles.ts", "suite-header-styles.ts"];
+const KIT_VERSION_LINE = "/* suite-kit 1 */";
+
+// The kit names its colours as the portal's theme does; Alps's own names for them are
+// aliased here, once. --on-accent and --focus follow the theme bundle when it sets them.
+const KIT_ALIASES = `
+:root {
+  --bg: var(--bg-primary);
+  --surface: var(--bg-secondary);
+  --text: var(--text-primary);
+  --muted: var(--text-secondary);
+  --border: var(--border-color);
+  --accent: var(--accent-color);
+  --on-accent: #ffffff;
+  --focus: var(--accent-color);
+  --danger: var(--error);
+  --font-display: var(--font-heading);
+}
+`;
 const URL_PATTERN = /^https:\/\/[^/\s]\S*$/;
 
 const isLink = (link) =>
@@ -20,6 +39,22 @@ export const readSuite = ({ suite }) => {
   return { name: suite.name, url: suite.url, apps };
 };
 
+// The kit's tokens that upstream's own controls take through its custom properties.
+export const KIT_BUNDLE_TOKENS = {
+  "btn-radius": "var(--radius)",
+  "input-radius": "var(--radius)",
+  "btn-font-size": "var(--text-control)",
+  "input-font-size": "var(--text-control)",
+};
+
+const readKit = (inputsDir) => {
+  const kit = readInput(inputsDir, "suite.css");
+  if (kit.split(/\r?\n/, 1)[0] !== KIT_VERSION_LINE) {
+    throw new PatchError(`suite.css: the first line must be ${KIT_VERSION_LINE}`);
+  }
+  return kit.replace(/\r\n?/g, "\n");
+};
+
 const barConfig = (suite, title) => ({
   name: suite.name,
   url: suite.url,
@@ -30,17 +65,25 @@ const barConfig = (suite, title) => ({
   ],
 });
 
-const addSources = (alpsDir, inputsDir, suite, title) => {
+const addSources = (alpsDir, inputsDir, suite, title, kit) => {
   for (const name of SOURCES) writeFileSync(join(alpsDir, COMPONENTS, name), readInput(inputsDir, `suite/${name}`));
   const config = JSON.stringify(barConfig(suite, title), null, 2);
   writeFileSync(join(alpsDir, COMPONENTS, "suite-config.ts"), `export const SUITE = ${config};\n`);
+  writeFileSync(
+    join(alpsDir, COMPONENTS, "suite-kit.ts"),
+    `import { unsafeCSS } from 'lit';\n\nexport const suiteKit = unsafeCSS(${JSON.stringify(kit)});\n`,
+  );
 };
 
+// The kit's tokens and the aliases that point its colours at Alps's, for the whole page.
+const patchIndexCss = (alpsDir, kit) =>
+  rewrite(alpsDir, "frontend/src/index.css", (text) => `${text}\n${kit}${KIT_ALIASES}`);
+
+const withImport = (text, name, from) => `import { ${name} } from '${from}';\n${text}`;
+
 // Appends a stylesheet to a component whose styles end with the named text.
-const addStyles = (text, tail, name, from) => {
-  const out = replaceOnce(text, `${tail}\n  \`];`, `${tail}\n  \`, ${name}];`);
-  return `import { ${name} } from '${from}';\n${out}`;
-};
+const addStyles = (text, tail, name, from) =>
+  withImport(replaceOnce(text, `${tail}\n  \`];`, `${tail}\n  \`, ${name}];`), name, from);
 
 const patchAppHeader = (alpsDir) =>
   rewrite(alpsDir, `${COMPONENTS}/app-header.ts`, (text) => {
@@ -50,7 +93,7 @@ const patchAppHeader = (alpsDir) =>
             <div class="logo">
               \${renderLogo()}
             </div>`,
-      `<alps-suite-bar crowded></alps-suite-bar>
+      `<alps-suite-bar></alps-suite-bar>
           \${!this.isMobile ? html\``,
     );
     out = replaceOnce(out, "import { logoStyles, renderLogo } from '../utils/branding';", "import './alps-suite-bar';");
@@ -75,16 +118,17 @@ const patchAuthCard = (alpsDir) =>
             \${this.branded ? renderLogo() : renderIcon(this.icon)}
           </div>
         \` : ''}`,
-      `      <header class="suite-header"><alps-suite-bar></alps-suite-bar></header>
+      `      <header class="suite-bar"><alps-suite-bar home-only></alps-suite-bar></header>
       <main class="gate-main">
-      <div class="card">
+      <div class="gate">
+      <div class="gate-body">
         \${this.icon ? html\`
           <div class="logo-container">
             \${renderIcon(this.icon)}
           </div>
         \` : ''}`,
     );
-    out = replaceOnce(out, "        <slot></slot>\n      </div>", "        <slot></slot>\n      </div>\n      </main>");
+    out = replaceOnce(out, "        <slot></slot>\n      </div>", "        <slot></slot>\n      </div>\n      </div>\n      </main>");
     out = replaceOnce(out, "import { logoStyles, renderLogo } from '../utils/branding';", "import './alps-suite-bar';");
     out = replaceOnce(out, "static styles = [logoStyles, css`", "static styles = [css`");
     const tail = "      .card {\n        border: none;\n        box-shadow: none;\n      }\n    }";
@@ -106,12 +150,74 @@ const patchNoscript = (alpsDir, title) =>
     replaceOnce(text, "Alps Webmail requires JavaScript", `${title} requires JavaScript`),
   );
 
+// The popup's panel, and the rows every menu draws with popupStyles.
+const patchPopup = (alpsDir) =>
+  rewrite(alpsDir, `${COMPONENTS}/alps-popup.ts`, (text) => {
+    const rows = replaceOnce(text, "    margin: 4px 0;\n  }\n`;", "    margin: 4px 0;\n  }\n  ${suiteItemStyles}\n`;");
+    const tail = "      border-color: transparent var(--bg-primary, #ffffff) transparent transparent;\n    }\n";
+    const out = addStyles(rows, tail, "suitePanelStyles", "./suite-app-styles");
+    return withImport(out, "suiteItemStyles", "./suite-app-styles");
+  });
+
+const patchButton = (alpsDir) =>
+  rewrite(alpsDir, `${COMPONENTS}/alps-button.ts`, (text) =>
+    addStyles(text, "      white-space: nowrap;\n    }", "suiteButtonStyles", "./suite-app-styles"),
+  );
+
+const SOURCE_TRIGGER = `<alps-icon-btn
+            slot="trigger"
+            .icon=\${'dotsThreeVertical'}
+            title=\${notice
+              ? this.i18nStore?.t('userMenu.profileOptionsNotice', { notice })
+              : this.i18nStore?.t('userMenu.profileOptions')}
+          ></alps-icon-btn>`;
+
+// The account button is the kit's initials button, and the panel opens with who is signed in.
+const SUITE_TRIGGER = `<button
+            type="button"
+            class="suite-avatar"
+            slot="trigger"
+            title=\${notice
+              ? this.i18nStore?.t('userMenu.profileOptionsNotice', { notice })
+              : this.i18nStore?.t('userMenu.profileOptions')}
+            aria-label=\${notice
+              ? this.i18nStore?.t('userMenu.profileOptionsNotice', { notice })
+              : this.i18nStore?.t('userMenu.profileOptions')}
+          >\${Array.from((this.username || displayName).split('@')[0]).slice(0, 2).join('')}</button>
+          <div class="menu-identity">
+            <span class="menu-identity-name"><bdi>\${displayName}</bdi></span>
+            \${displayName !== this.username ? html\`<span class="menu-identity-detail"><bdi dir="ltr">\${this.username}</bdi></span>\` : ''}
+          </div>`;
+
+const patchUserMenu = (alpsDir) =>
+  rewrite(alpsDir, `${COMPONENTS}/user-profile-menu.ts`, (text) => {
+    let out = replaceOnce(text, SOURCE_TRIGGER, SUITE_TRIGGER);
+    out = replaceOnce(
+      out,
+      `this.shadowRoot?.querySelector('alps-icon-btn[slot="trigger"]')
+      ?.shadowRoot?.querySelector<HTMLButtonElement>('button')?.focus();`,
+      `this.shadowRoot?.querySelector<HTMLButtonElement>('button[slot="trigger"]')?.focus();`,
+    );
+    return addStyles(out, "      .user-info {\n        gap: 0;\n      }\n    }", "suiteUserMenuStyles", "./suite-app-styles");
+  });
+
+const patchSidebarWidth = (alpsDir) =>
+  rewrite(alpsDir, "frontend/src/pages/mailbox-page.ts", (text) =>
+    replaceOnce(text, "const SIDEBAR_WIDTH_DEFAULT = 250;", "const SIDEBAR_WIDTH_DEFAULT = 256;"),
+  );
+
 // `escapedTitle` is the title as it may be placed in HTML.
 export const patchSuite = (alpsDir, inputsDir, suite, title, escapedTitle) => {
-  addSources(alpsDir, inputsDir, suite, title);
+  const kit = readKit(inputsDir);
+  addSources(alpsDir, inputsDir, suite, title, kit);
+  patchIndexCss(alpsDir, kit);
   patchAppHeader(alpsDir);
   patchAlpsHeader(alpsDir);
   patchAuthCard(alpsDir);
   patchLoginStyles(alpsDir);
+  patchPopup(alpsDir);
+  patchButton(alpsDir);
+  patchUserMenu(alpsDir);
+  patchSidebarWidth(alpsDir);
   patchNoscript(alpsDir, escapedTitle);
 };

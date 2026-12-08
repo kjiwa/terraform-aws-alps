@@ -25,6 +25,11 @@ updates:
       providers:
         patterns: ["*"]
 
+  - package-ecosystem: npm
+    directory: /tests/chrome
+    schedule:
+      interval: weekly
+
   - package-ecosystem: pre-commit
     directory: /
     schedule:

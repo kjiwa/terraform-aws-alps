@@ -13,14 +13,15 @@
 // settings.json's fonts are {family, weight, file, woff2_base64}: each is served as
 // /fonts/<file> and declared here. Its suite, {name, url, apps: [{name, url}]}, makes the
 // header the suite's bar, titles the tab "<title> - <name>" and shows the sign-in card
-// under the same bar.
+// under the same bar. The suite's kit, suite.css, sets the scale of the bar, menus, buttons
+// and cards, and the radius and text size of upstream's buttons and inputs.
 //
 // Alps sets its colours as inline styles from THEME_BUNDLES at runtime, which beat any
 // stylesheet, so the bundles are edited rather than overridden.
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { escapeText, PatchError, readInput, readSettings, remove, replaceOnce, rewrite, run } from "./lib/edit.mjs";
-import { patchSuite, readSuite } from "./lib/suite.mjs";
+import { KIT_BUNDLE_TOKENS, patchSuite, readSuite } from "./lib/suite.mjs";
 
 const COLOR_TOKENS = ["bg", "surface", "text", "muted", "border", "accent", "on-accent", "focus"];
 const FONT_TOKENS = { "font-body": "--font-base", "font-display": "--font-heading" };
@@ -193,12 +194,13 @@ const addBundleTokens = (text, id, name, values) => {
   return replaceOnce(text, anchor, `id: '${id}',\n    tokens: { ${tokens} },\n    name: '${name}',`);
 };
 
-const patchBundles = (alpsDir, { light, dark }) => {
+const patchBundles = (alpsDir, { light, dark }, suite) => {
+  const kitTokens = suite ? KIT_BUNDLE_TOKENS : {};
   rewrite(alpsDir, "frontend/src/store/themes.ts", (text) => {
     let out = setBundleColors(text, "alps-light", bundleColors(light));
     out = setBundleColors(out, "alps-dark", bundleColors(dark));
-    out = addBundleTokens(out, "alps-light", "Alps Light", extraTokens(light));
-    return addBundleTokens(out, "alps-dark", "Alps Dark", extraTokens(dark));
+    out = addBundleTokens(out, "alps-light", "Alps Light", { ...extraTokens(light), ...kitTokens });
+    return addBundleTokens(out, "alps-dark", "Alps Dark", { ...extraTokens(dark), ...kitTokens });
   });
   if (light["on-accent"] || dark["on-accent"]) {
     rewrite(alpsDir, "frontend/src/components/alps-button.ts", (text) =>
@@ -369,10 +371,8 @@ run("patch-10-theme", (alpsDir, inputsDir) => {
   const css = readInput(inputsDir, "theme.css");
   const tokens = rootTokens(css);
   const scheme = themes(tokens);
-  if (Object.keys(tokens).length > 0) {
-    patchBundles(alpsDir, scheme);
-    patchFonts(alpsDir, tokens);
-  }
+  if (Object.keys(tokens).length > 0 || suite) patchBundles(alpsDir, scheme, suite);
+  if (Object.keys(tokens).length > 0) patchFonts(alpsDir, tokens);
   patchFontFaces(alpsDir, inputsDir, css);
   patchSettingsFonts(alpsDir, fonts);
   if (readInput(inputsDir, "icon.svg").trim() !== "") patchIcon(alpsDir, inputsDir);

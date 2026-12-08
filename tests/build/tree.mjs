@@ -18,6 +18,8 @@ export const SUITE = {
   ],
 };
 
+export const SUITE_KIT = "/* suite-kit 1 */\n:root, :host { --bar: 3.5rem; }\n.suite-bar { height: calc(var(--bar) + 1px); }\n";
+
 export const SETTINGS = {
   title: "Test Mail",
   alps_ref: "0".repeat(40),
@@ -65,7 +67,7 @@ export const copyTree = (pristine) => {
 
 export const writeInputs = (overrides = {}) => {
   const dir = mkdtempSync(join(tmpdir(), "alps-inputs-"));
-  const files = { "theme.css": "", "icon.svg": "", ...overrides };
+  const files = { "theme.css": "", "icon.svg": "", "suite.css": SUITE_KIT, ...overrides };
   files["settings.json"] ??= JSON.stringify(SETTINGS);
   for (const [name, content] of Object.entries(files)) writeFileSync(join(dir, name), content);
   cpSync(join(BUILD_DIR, "suite"), join(dir, "suite"), { recursive: true });
@@ -80,8 +82,22 @@ export const addPlugins = (inputsDir, names) => {
   return inputsDir;
 };
 
-export const runPatch = (name, alpsDir, inputsDir) =>
-  spawnSync("node", [join(BUILD_DIR, name), alpsDir, inputsDir], { encoding: "utf8" });
+export const runPatch = (name, alpsDir, inputsDir, buildDir = BUILD_DIR) =>
+  spawnSync("node", [join(buildDir, name), alpsDir, inputsDir], { encoding: "utf8" });
+
+// A released tag's build/ directory, to compare what a release made of the same tree. Null,
+// so the caller can skip, when a developer has no such tag.
+export const releasedBuild = (tag) => {
+  try {
+    const dir = mkdtempSync(join(tmpdir(), "alps-release-"));
+    const archive = execFileSync("git", ["-C", root, "archive", tag, "build"], { maxBuffer: 64 * 1024 * 1024 });
+    execFileSync("tar", ["-x", "-C", dir], { input: archive });
+    return join(dir, "build");
+  } catch (error) {
+    if (process.env.CI) throw error;
+    return null;
+  }
+};
 
 export const read = (alpsDir, relPath) => readFileSync(join(alpsDir, relPath), "utf8");
 export const write = (alpsDir, relPath, text) => writeFileSync(join(alpsDir, relPath), text);

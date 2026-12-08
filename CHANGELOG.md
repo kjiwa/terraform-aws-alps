@@ -2,6 +2,22 @@
 
 All notable changes are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and the project follows [Semantic Versioning](https://semver.org/). Until 1.0.0, a minor release may include breaking changes.
 
+## [0.6.0] - 2026-12-07
+
+### Added
+
+- Input `suite_css`: the suite kit from the portal module's `suite_css` output. It reaches the build as `suite.css` and the bridge as part of `brand.json`.
+- `tests/chrome` builds the patched frontend for a neutral suite and checks it in Chromium at 393 and 1280 pixels, light and dark, against the kit's tokens: the header, switcher, account button and panel, section tabs, buttons, sidebar and gate pages. CI runs it as the `chrome` job.
+
+### Changed
+
+- **Breaking:** `suite` now requires `suite_css`, and a `suite_css` must start with the line `/* suite-kit 1 */` and hold no closing tag. `settings.json` with a `suite` needs a `suite.css` beside it, which `patch-10-theme` rejects when its first line is not the version line.
+- The suite's switcher is one menu button naming this app at every width, in place of inline links above 80rem; its menu is the app's own popup, so it behaves like the other menus. The header is the kit's bar height with the kit's spacing, and the wordmark hides below 30rem, where the search box needs the room, not below 64rem. A header short of room cuts the wordmark and then the app's title with an ellipsis, and below 24rem the home link gives way: the switcher's menu lists it.
+- The account button is a bordered square of the first two characters of the handle. The name and address moved to the top of its panel. The panel, every menu and its rows, and buttons take the kit's width, radius, text size and row height, with no shadow and no arrow.
+- The section tabs are 1rem in the text colour with a 3px underline, the current one in the accent and bold. Buttons and inputs take the kit's radius and text size, and the sidebar defaults to 16rem.
+- The sign-in cards and the bridge's pages are the kit's gate pages: a bar with the home link only. The bridge serves the kit, then its own few rules, then the theme, and hashes that text for its content security policy. Without `suite_css` it serves its own card rules as before.
+- Without `suite`, the patches produce what 0.5.0 did.
+
 ## [0.5.0] - 2026-12-07
 
 ### Added
