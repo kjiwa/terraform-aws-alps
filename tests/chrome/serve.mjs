@@ -31,6 +31,9 @@ const MAILBOXES = [
   folder("Junk", 3, 3, ["\\Junk"]),
   folder("Trash", 0, 0, ["\\Trash"]),
   folder("Projects with an exceptionally long folder name that goes on", 5, 1),
+  folder("Projects with an exceptionally long folder name that goes on/Planting plan", 40, 12),
+  folder("Projects with an exceptionally long folder name that goes on/Planting plan/Seed orders", 2),
+  { ...folder("Old mailing lists", 7), Subscribed: false },
 ];
 
 const message = (UID, name, Subject, Flags = []) => ({
@@ -76,7 +79,8 @@ const api = (path) => {
   }
   if (path === "/mailboxes") return { Mailboxes: MAILBOXES, MailboxesVersion: "1" };
   if (path === "/mailboxes/INBOX") return listing();
-  if (path === "/settings" || path === "/settings/2fa") return {};
+  if (path === "/settings") return { Settings: { ui: { unsubscribedFolders: ["Old mailing lists"] } } };
+  if (path === "/settings/2fa") return {};
   if (path === "/accounts") return { accounts: [] };
   if (path === "/contacts") return { contacts: [] };
   if (path === "/calendar/calendars") return { calendars: CALENDARS };

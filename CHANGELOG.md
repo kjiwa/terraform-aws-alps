@@ -2,6 +2,14 @@
 
 All notable changes are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and the project follows [Semantic Versioning](https://semver.org/). Until 1.0.0, a minor release may include breaking changes.
 
+## [0.7.0] - 2026-12-08
+
+### Changed
+
+- With a `suite`, every sidebar list is the kit's sidebar row: mail folders, contact categories, task lists and the settings sections. A row is at least 44px tall, and the current one is tinted and semibold. The calendars, a list of checkboxes, take the row's size and hover. Each row shows the keyboard's focus ring, and the count on a current row keeps 4.5:1. The Tasks and Calendar sidebars have the same side padding as Mail's.
+- Without `suite`, the patches produce what 0.5.0 did.
+- Needs `suite_css` from passkey-portal 0.12.0 or later: an earlier kit declares no row colours.
+
 ## [0.6.1] - 2026-12-07
 
 ### Fixed
