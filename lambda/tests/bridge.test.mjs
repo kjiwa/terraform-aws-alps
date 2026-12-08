@@ -296,5 +296,5 @@ test("the password never appears in the happy-path response or log", async () =>
 test("the portal link is escaped", async () => {
   const world = createWorld({ env: { ...ENV, PORTAL_URL: 'https://example.test/"><script>' } });
   const response = await world.handler(callback({ error: "x" }));
-  assert.doesNotMatch(response.body, /<script>/);
+  assert.doesNotMatch(response.body, /<script\b/i);
 });
