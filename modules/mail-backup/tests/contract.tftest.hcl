@@ -56,6 +56,20 @@ run "the_build_reads_only_under_the_prefix" {
   }
 }
 
+run "restore_reads_nothing_the_build_wrote" {
+  command = plan
+
+  assert {
+    condition     = aws_s3_object.settings.content == "imap_host=imap.migadu.com\nregion=ca-central-1\npassword_parameter_prefix=/example/mail\n"
+    error_message = "The settings must hold the host, region and prefix, and no mailbox."
+  }
+
+  assert {
+    condition     = aws_s3_object.library.key == "config/mbsyncrc.sh" && strcontains(aws_codebuild_project.this.source[0].buildspec, "config/mbsyncrc.sh\" \"$HOME/mbsyncrc.sh\"")
+    error_message = "The build must fetch the library beside its script."
+  }
+}
+
 run "archive_keeps_a_year_of_versions_privately" {
   command = plan
 

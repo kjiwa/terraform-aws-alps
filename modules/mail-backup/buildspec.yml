@@ -10,4 +10,5 @@ phases:
   build:
     commands:
       - aws s3 cp --only-show-errors "s3://$ARCHIVE_BUCKET/config/backup.sh" "$HOME/backup.sh"
+      - aws s3 cp --only-show-errors "s3://$ARCHIVE_BUCKET/config/mbsyncrc.sh" "$HOME/mbsyncrc.sh"
       - sh "$HOME/backup.sh"

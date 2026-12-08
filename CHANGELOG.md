@@ -7,7 +7,8 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 ### Changed
 
 - **Breaking:** `modules/mail-backup` takes `password_parameter_prefix` and `mail_domain` in place of `mailboxes`. Each run lists the parameters under the prefix, so a mailbox added or removed needs no apply.
-- The build writes `config/mbsyncrc`, which `scripts/mail-restore.sh` reads, in place of Terraform. The apply drops the object from state and leaves it in the bucket.
+- `scripts/mail-restore.sh` generates the mbsync configuration for the one address from `config/settings`, so restoring needs no backup run since the mailbox was created. `--push` first checks that the password parameter exists.
+- The apply drops `config/mbsyncrc` from state and leaves it in the bucket, unused. `scripts/mail-restore.sh` from this release needs this release applied.
 - The webmail's `Strict-Transport-Security` header is `max-age=63072000; includeSubDomains; preload`, as the sign-in bridge's is.
 
 ## [0.7.0] - 2026-12-08

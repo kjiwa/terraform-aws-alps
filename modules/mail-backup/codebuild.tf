@@ -50,5 +50,5 @@ resource "aws_codebuild_project" "this" {
     }
   }
 
-  depends_on = [aws_iam_role_policy.this, aws_s3_object.script]
+  depends_on = [aws_iam_role_policy.this, aws_s3_object.library, aws_s3_object.script]
 }

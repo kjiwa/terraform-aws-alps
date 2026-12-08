@@ -6,6 +6,14 @@ set -eu
 readonly MAIL_DIR="$HOME/mail-backup"
 readonly MBSYNCRC="$HOME/.mbsyncrc"
 
+SCRIPT_DIR="$(
+  unset CDPATH
+  cd -- "$(dirname -- "$0")" && pwd
+)"
+readonly SCRIPT_DIR
+# shellcheck source=mbsyncrc.sh
+. "$SCRIPT_DIR/mbsyncrc.sh"
+
 _require_environment() {
   if [ -z "${ARCHIVE_BUCKET:-}" ] || [ -z "${PASSWORD_PARAMETER_PREFIX:-}" ] ||
     [ -z "${MAIL_DOMAIN:-}" ] || [ -z "${IMAP_HOST:-}" ] || [ -z "${AWS_REGION:-}" ]; then
@@ -26,52 +34,6 @@ _list_handles() {
       printf 'skipping %s: not a mailbox handle\n' "$_list_handles_name" >&2
     fi
   done
-}
-
-# SSLType rather than TLSType: the build image's isync 1.4 does not know TLSType.
-_print_channels() {
-  _print_channels_address="$1@$MAIL_DOMAIN"
-  cat <<EOF
-IMAPAccount $_print_channels_address
-Host $IMAP_HOST
-User $_print_channels_address
-PassCmd "aws ssm get-parameter --region $AWS_REGION --with-decryption --name $PASSWORD_PARAMETER_PREFIX/$1 --query Parameter.Value --output text"
-SSLType IMAPS
-
-IMAPStore $_print_channels_address-remote
-Account $_print_channels_address
-
-MaildirStore $_print_channels_address-local
-Path ~/mail-backup/$_print_channels_address/
-Inbox ~/mail-backup/$_print_channels_address/INBOX
-SubFolders Verbatim
-
-Channel backup-$_print_channels_address
-Far :$_print_channels_address-remote:
-Near :$_print_channels_address-local:
-Patterns *
-Sync Pull
-Create Near
-Expunge None
-Remove Near
-SyncState *
-
-Channel restore-$_print_channels_address
-Far :$_print_channels_address-remote:
-Near :$_print_channels_address-local:
-Patterns *
-Sync Push
-Create Far
-Expunge None
-SyncState *
-
-EOF
-}
-
-_write_mbsyncrc() {
-  for _write_mbsyncrc_handle in "$@"; do
-    _print_channels "$_write_mbsyncrc_handle" || return 1
-  done >"$MBSYNCRC"
 }
 
 # A failed download returns before the upload, whose --delete would otherwise
@@ -119,13 +81,10 @@ main() {
     return 1
   fi
   # shellcheck disable=SC2086 # one handle per word
-  _write_mbsyncrc $_main_handles
-  _main_status=0
+  print_mbsyncrc "$IMAP_HOST" "$AWS_REGION" "$PASSWORD_PARAMETER_PREFIX" "$MAIL_DOMAIN" \
+    $_main_handles >"$MBSYNCRC"
   # shellcheck disable=SC2086 # one handle per word
-  _backup_all $_main_handles || _main_status=1
-  # scripts/mail-restore.sh pushes with this configuration.
-  aws s3 cp --only-show-errors "$MBSYNCRC" "s3://$ARCHIVE_BUCKET/config/mbsyncrc"
-  return "$_main_status"
+  _backup_all $_main_handles
 }
 
 main "$@"

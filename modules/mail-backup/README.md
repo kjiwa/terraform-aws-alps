@@ -42,7 +42,7 @@ With `alarm_topic_arn` set, one alarm fires when two days in a row have no succe
    scripts/mail-restore.sh <bucket> <address>
    ```
 
-2. To upload it again, create an empty mailbox for the address and store its password in its parameter. The restore channel comes from the last backup run, so a person deleted and added again needs one run before the push. Then push. This also needs `ssm:GetParameter` on that parameter.
+2. To upload it again, create an empty mailbox for the address and store its password in its parameter; for a deleted person, add them again. Then push before the next scheduled backup run: a run in between syncs the new, empty mailbox against the archive. What it changes stays as noncurrent versions for 365 days. The push also needs `ssm:GetParameter` on that parameter.
 
    ```sh
    scripts/mail-restore.sh --push <bucket> <address>

@@ -41,11 +41,6 @@ data "aws_iam_policy_document" "this" {
     resources = ["${aws_s3_bucket.this.arn}/config/*"]
   }
 
-  statement {
-    actions   = ["s3:PutObject"]
-    resources = ["${aws_s3_bucket.this.arn}/config/mbsyncrc"]
-  }
-
   # Listing by path is authorized against the path itself, reading against each
   # parameter under it.
   statement {

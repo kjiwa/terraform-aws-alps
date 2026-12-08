@@ -10,7 +10,7 @@ readonly BACKUP
 readonly TWO_PARAMETERS="/example/mail/a	/example/mail/b"
 
 # Each stub logs its arguments; a call containing STUB_FAIL fails. The aws stub
-# lists STUB_PARAMETERS and keeps the uploaded mbsync configuration.
+# lists STUB_PARAMETERS.
 _write_stubs() {
   mkdir -p "$WORK/bin"
   for _write_stubs_tool in aws mbsync; do
@@ -20,7 +20,6 @@ printf '%s %s\n' "${0##*/}" "$*" >>"$CALLS"
 case "${0##*/} $*" in
 *"${STUB_FAIL:-no-failure}"*) exit 1 ;;
 "aws ssm get-parameters-by-path "*) printf '%s\n' "$STUB_PARAMETERS" ;;
-"aws s3 cp "*/config/mbsyncrc) cp "$4" "$UPLOADED" ;;
 esac
 EOF
     chmod +x "$WORK/bin/$_write_stubs_tool"
@@ -30,9 +29,9 @@ EOF
 # _backup FAIL_PATTERN [PARAMETERS]
 _backup() {
   : >"$WORK/calls"
-  rm -f "$WORK/uploaded"
+  rm -f "$WORK/user/.mbsyncrc"
   env PATH="$WORK/bin:$PATH" HOME="$WORK/user" CALLS="$WORK/calls" STUB_FAIL="$1" \
-    STUB_PARAMETERS="${2-$TWO_PARAMETERS}" UPLOADED="$WORK/uploaded" \
+    STUB_PARAMETERS="${2-$TWO_PARAMETERS}" \
     ARCHIVE_BUCKET=archive PASSWORD_PARAMETER_PREFIX=/example/mail MAIL_DOMAIN=example.test \
     IMAP_HOST=imap.example.test AWS_REGION=ca-central-1 sh "$BACKUP"
 }
@@ -50,9 +49,9 @@ _pulls() {
   grep -c '^mbsync ' "$WORK/calls" || true
 }
 
-# _config_lines LINE: how often the uploaded configuration holds exactly LINE.
+# _config_lines LINE: how often the configuration holds exactly LINE.
 _config_lines() {
-  grep -cxF "$1" "$WORK/uploaded" || true
+  grep -cxF "$1" "$WORK/user/.mbsyncrc" || true
 }
 
 _test_discovery() {
@@ -67,10 +66,8 @@ _test_discovery() {
 
   assert_status "a failed listing fails the run" 1 _backup "ssm get-parameters-by-path"
   assert_eq "a failed listing pulls nothing" 0 "$(_pulls)"
-  assert_status "a failed listing keeps the stored configuration" 1 test -e "$WORK/uploaded"
 
   assert_status "an empty listing fails the run" 1 _backup "" ""
-  assert_status "an empty listing keeps the stored configuration" 1 test -e "$WORK/uploaded"
 
   _test_discovery_status=0
   _test_discovery_out="$(_backup "" "/example/mail/Bad	/example/mail/-x	/example/mail/a" 2>&1)" ||
@@ -79,22 +76,21 @@ _test_discovery() {
   assert_eq "each bad handle is reported" "skipping /example/mail/Bad: not a mailbox handle
 skipping /example/mail/-x: not a mailbox handle" "$_test_discovery_out"
   assert_eq "only the good handle is pulled" 1 "$(_pulls)"
-  assert_eq "a bad handle gets no channel" 2 "$(grep -c '^Channel ' "$WORK/uploaded")"
+  assert_eq "a bad handle gets no channel" 2 "$(grep -c '^Channel ' "$WORK/user/.mbsyncrc")"
 
   assert_status "only bad handles fail the run" 1 _backup "" /example/mail/Bad
 }
 
 _test_configuration() {
   assert_status "a run writes the configuration" 0 _backup ""
-  assert_status "mbsync reads what was uploaded" 0 cmp "$WORK/user/.mbsyncrc" "$WORK/uploaded"
+  # scripts/mail-restore.sh generates its own: nothing a build writes is run elsewhere.
+  assert_eq "a run writes nothing under config/" 0 "$(grep -c 's3://archive/config/' "$WORK/calls" || true)"
   assert_eq "each account signs in to the IMAP host" 2 "$(_config_lines 'Host imap.example.test')"
   assert_eq "an account reads its own parameter" 1 "$(_config_lines \
     'PassCmd "aws ssm get-parameter --region ca-central-1 --with-decryption --name /example/mail/b --query Parameter.Value --output text"')"
   assert_eq "a mailbox has a backup channel" 1 "$(_config_lines 'Channel backup-b@example.test')"
   assert_eq "a mailbox has a restore channel" 1 "$(_config_lines 'Channel restore-b@example.test')"
   assert_eq "mbsync expands the home directory" 1 "$(_config_lines 'Path ~/mail-backup/b@example.test/')"
-
-  assert_status "a failed configuration upload fails the run" 1 _backup "config/mbsyncrc"
 }
 
 _test_mailboxes() {
@@ -109,7 +105,6 @@ _test_mailboxes() {
   # Otherwise one folder mbsync cannot sync would stop the whole mailbox's backup.
   assert_status "a failed mbsync fails the run" 1 _backup "mbsync backup-a@example.test"
   assert_eq "what was pulled is still uploaded" 2 "$(_uploads)"
-  assert_status "a failed mailbox still stores the configuration" 0 test -e "$WORK/uploaded"
 
   # State without its messages would record them as archived and never pull them again.
   assert_status "a failed message upload fails the run" 1 \
