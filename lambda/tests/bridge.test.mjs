@@ -164,6 +164,7 @@ const BRAND = {
       { name: "Mail", url: "https://mail.example.test/" },
     ],
   },
+  suite_css: "/* suite-kit 1 */\r\n.suite-bar { height: calc(var(--bar) + 1px); }\r\n",
   theme_css: ":root {\r\n  --accent: #0f7a3a;\r\n}\r\n",
   fonts: [{ family: "Example Mono", weight: 700, file: "example-mono-700.woff2" }],
 };
@@ -179,20 +180,24 @@ for (const [label, event] of [
     assert.match(body, /<title>[^<]+ - Example &#60;Suite&#62;<\/title>/);
     assert.match(body, /<header class="suite-bar">/);
     assert.match(body, /<img class="suite-mark" src="\/favicon\.svg" alt="" width="28" height="28">/);
-    assert.deepEqual(
-      [...body.matchAll(/<a class="navlink" href="([^"]+)"( aria-current="true")?><span>([^<]+)</g)].map((m) => [m[3], m[1], Boolean(m[2])]),
-      [
-        ["Home", "https://example.test/", false],
-        ["Docs", "https://docs.example.test/?a=1&#38;b=2", false],
-        ["Mail", "https://mail.example.test/", true],
-      ],
-    );
-    assert.match(body, /<summary><span class="menu-text">Mail<\/span><\/summary>/);
+    assert.match(body, /<a class="suite-home" href="https:\/\/example\.test\/">/);
+    assert.doesNotMatch(body, /navlink|<details|<nav|suite-switch/, "a gate page's bar has the home link only");
+    const css = styleOf(body);
+    assert.ok(css.includes("/* suite-kit 1 */\n.suite-bar { height: calc(var(--bar) + 1px); }\n"), "the kit is served as given");
+    assert.ok(css.indexOf("/* suite-kit 1 */") < css.indexOf("--font-body"), "the kit comes before the page's rules");
+    assert.ok(css.indexOf("--font-body") < css.indexOf("--accent: #0f7a3a;"), "the theme comes last");
     assert.match(styleOf(body), /@font-face \{ font-family: "Example Mono"; font-weight: 700; font-display: swap; src: url\("\/fonts\/example-mono-700\.woff2"\)/);
     assert.match(styleOf(body), /--accent: #0f7a3a;/);
     assert.doesNotMatch(styleOf(body), /\r/);
   });
 }
+
+test("a deployment without the kit gets the page's own card rules", async () => {
+  const response = await createWorld().handler(callback({ error: "x" }));
+  assertHardened(response);
+  assert.match(styleOf(response.body), /\.gate-body \{ padding: var\(--space-4\); \}/);
+  assert.doesNotMatch(styleOf(response.body), /suite-kit/);
+});
 
 const timeout = (target) => (url) => (url === target ? new DOMException("timed out", "TimeoutError") : undefined);
 const tokenOf = (overrides) => ({ tokenResponses: [() => tokenResponse({ token: idToken(overrides) })] });

@@ -179,6 +179,27 @@ variable "suite" {
   }
 }
 
+variable "suite_css" {
+  description = "The suite kit's stylesheet, from the portal's suite_css output; required when suite is set."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.suite_css == null || can(regex("^/\\* suite-kit 1 \\*/(\\r?\\n|$)", var.suite_css))
+    error_message = "suite_css must start with the line /* suite-kit 1 */, because the build and the bridge's pages are written for that version of the kit."
+  }
+
+  validation {
+    condition     = var.suite_css == null || !strcontains(try(lower(var.suite_css), ""), "</")
+    error_message = "suite_css must not contain a closing tag, because the bridge inlines it in a style element."
+  }
+
+  validation {
+    condition     = var.suite == null || var.suite_css != null
+    error_message = "suite_css is required when suite is set, because the header, the cards and the bridge's pages take their shape from the kit."
+  }
+}
+
 variable "fonts" {
   description = "Web fonts the webmail serves from /fonts/ and declares (list of objects); theme_css names the families it uses."
   type = list(object({

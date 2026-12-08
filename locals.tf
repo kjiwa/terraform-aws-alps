@@ -36,6 +36,7 @@ locals {
         title     = var.title
         suite     = var.suite
         theme_css = var.theme_css
+        suite_css = var.suite_css
         fonts     = [for font in local.fonts : { family = font.family, weight = font.weight, file = font.file }]
       })
     },
@@ -55,6 +56,7 @@ locals {
     },
     {
       "theme.css" = var.theme_css == null ? "" : var.theme_css
+      "suite.css" = var.suite_css == null ? "" : var.suite_css
       "icon.svg"  = var.icon_svg == null ? "" : var.icon_svg
       "settings.json" = jsonencode({
         title      = var.title

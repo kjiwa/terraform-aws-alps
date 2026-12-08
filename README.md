@@ -19,10 +19,11 @@ A person signs in once at the portal. The webmail then opens their mailbox witho
 
 ## One app of a suite
 
-Set `suite` to the suite's `name`, its home `url` and its `apps`, each a `name` and `url`:
+Set `suite` to the suite's `name`, its home `url` and its `apps`, each a `name` and `url`, and `suite_css` to the suite kit, the stylesheet that every app of the suite shares. The portal module returns it as its `suite_css` output; the module refuses a `suite` without it, and a kit that does not start with the line `/* suite-kit 1 */`.
 
 ```hcl
-  title = "Mail"
+  title     = "Mail"
+  suite_css = module.portal.suite_css
   suite = {
     name = "Example"
     url  = "https://example.test/"
@@ -33,8 +34,9 @@ Set `suite` to the suite's `name`, its home `url` and its `apps`, each a `name` 
   }
 ```
 
-- The header's logo becomes the suite's mark and name, linking to `url`, then a switcher: Home and the apps in the order given, with the app named like `title` marked current.
-- The switcher folds into one menu button below 80rem in the mailbox, and below 40rem elsewhere.
+- The header's logo becomes the suite's mark and name, linking to `url`, then one menu button that names this app: its menu lists Home and the apps in the order given, with the app named like `title` marked current. The button is the same at every width.
+- The header, menus, buttons, inputs and cards take their scale from the kit: the account button is a square of the first two characters of the handle, with the name and address at the top of its panel; the section tabs are the kit's links; the sidebar is `--sidebar` wide by default.
+- The sign-in cards and the bridge's failure and not-found pages are gate pages: a bar with the home link only, and the kit's card.
 - Sign Out goes to `<url>#/sign-out`, which the suite's home must handle by ending single sign-on. An idle sign-out shows a "Signed out" card instead.
 - `fonts` are served by the webmail itself; name their families in `theme_css`'s `--font-body` and `--font-display`.
 
@@ -83,7 +85,7 @@ The certificate waits on a DNS record that exists only after the first apply sta
 
 Build inputs go to a private, versioned bucket as one archive. Writing it starts a CodeBuild project through EventBridge. The archive holds everything under `build/` (the buildspec, `build.sh`, the Lambda entrypoint `run.sh`, and any `patch-*.mjs` patch scripts), the theme, the icon and the settings. The build fetches Alps at `alps_ref`, applies the patches, builds the frontend and a static arm64 binary, and replaces the function's code. Every patch asserts exactly one match for each text it rewrites, so an upstream change fails the build instead of shipping a half-patched page.
 
-- `patch-10-theme` maps `theme.css` (`--bg --surface --text --muted --border --accent --on-accent --focus`, as colours or `light-dark()` pairs, plus optional `--font-body` and `--font-display`) onto the Alps light and dark themes, sets the page title, theme colour and icon from `title` and `icon_svg`, adds `fonts`, and adds the suite bar from `suite` (sources in `build/suite/`). Missing tokens keep the Alps defaults, and no webfont is fetched from another host. `--alps-<key>` sets one Alps colour or fill (the keys are listed at the top of the patch), and `--theme-color` sets the browser's theme colour, which otherwise follows `--bg`.
+- `patch-10-theme` maps `theme.css` (`--bg --surface --text --muted --border --accent --on-accent --focus`, as colours or `light-dark()` pairs, plus optional `--font-body` and `--font-display`) onto the Alps light and dark themes, sets the page title, theme colour and icon from `title` and `icon_svg`, adds `fonts`, and adds the suite bar, menus, buttons and cards from `suite` and `suite.css` (sources in `build/suite/`). Missing tokens keep the Alps defaults, and no webfont is fetched from another host. `--alps-<key>` sets one Alps colour or fill (the keys are listed at the top of the patch), and `--theme-color` sets the browser's theme colour, which otherwise follows `--bg`.
 - `vite.config.mjs` replaces upstream's chunk grouping so files fetched together are merged: each asset request occupies a Lambda environment, and requests beyond the account's concurrency limit of ten get 503s.
 - `patch-20-paths` re-encodes mailbox and DAV path segments for API Gateway's extra decoding.
 - `patch-30-sso` makes the sign-in route redirect to `/sso/start`. After a sign-out it shows "Signed out" with links to sign in again and back to the portal (`portal_url`). `#/login?password` shows the stock form as a break-glass way in. With `suite`, Sign Out goes to the suite's sign-out and the card's link back to the suite's home.
@@ -105,6 +107,7 @@ sh <inputs>/build.sh <output.zip>
 |---|---|
 | `settings.json` | `title` and `alps_ref`. `portal_url` for `patch-30-sso`. Optional `skip_patches`, such as `["patch-30-sso"]` for the stock password login; `login_title`, `true` to show the title on the sign-in card; `suite`, shaped as the input; and `fonts`, each `family`, `weight`, `woff2_base64` and the `file` name to serve it as |
 | `theme.css`, `icon.svg` | The theme and icon above; either may be empty |
+| `suite.css` | The suite kit, whose first line is `/* suite-kit 1 */`; read only with `suite` |
 | `fonts/` | Optional font files. `theme.css`'s `@font-face` rules are then served from them |
 
 It needs `git`, `jq` and `zip`, plus `node`, `npm` and `go` on `PATH`; setting `NODE_VERSION` or `GO_VERSION` downloads that toolchain for linux/arm64 instead. It deploys to `FUNCTION_NAME` only when that is set, which also needs the AWS CLI and credentials. Pin the repository to a commit.
@@ -135,7 +138,12 @@ terraform init -backend=false && terraform test
 terraform -chdir=modules/mail-backup init -backend=false && terraform -chdir=modules/mail-backup test
 node --test 'lambda/tests/*.test.mjs'
 sh scripts/tests/run.sh
+ALPS_DIR=<checkout of alps_ref> node --test 'tests/build/*.test.mjs'
+sh tests/chrome/build.sh && npm --prefix tests/chrome ci && npx --prefix tests/chrome playwright install chromium
+node --test tests/chrome/chrome.test.mjs
 ```
+
+The last test builds the patched frontend for a neutral suite, renders it and the bridge's pages in Chromium at 393 and 1280 pixels, light and dark, and compares the header, menus, buttons, sidebar and cards with the kit's own tokens. It fetches the kit from the portal at the commit in `tests/chrome/suite-kit.ref`; move that commit with the portal release the module is deployed with. The patch tests also compare a build without `suite` with the `v0.5.0` tag's, so they need the repository's tags.
 
 <!-- BEGIN_TF_DOCS -->
 ## Requirements
@@ -224,6 +232,7 @@ sh scripts/tests/run.sh
 | name | Prefix for resource names. | `string` | `"alps"` | no |
 | sieve\_url | ManageSieve server URL, such as managesieve://imap.example.test:4190, or null to omit the filters plugin. | `string` | `null` | no |
 | suite | Suite the webmail belongs to (object): its name, its home url, and the apps listed after Home in the order given; every url is an https:// URL and the home url has no #. The app named like title is marked current. null keeps the Alps header. | ```object({ name = string url = string apps = optional(list(object({ name = string url = string })), []) })``` | `null` | no |
+| suite\_css | The suite kit's stylesheet, from the portal's suite\_css output; required when suite is set. | `string` | `null` | no |
 | theme\_css | CSS custom properties that restyle the webmail and the sign-in bridge's pages, or null for the stock themes. | `string` | `null` | no |
 | throttle | Request limits on the API stage: burst is the bucket size and rate is requests per second. | ```object({ burst = optional(number, 20) rate = optional(number, 10) })``` | `{}` | no |
 | title | Product name shown in the webmail's title and header. | `string` | `"Mail"` | no |

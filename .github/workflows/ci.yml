@@ -22,7 +22,10 @@ jobs:
     env:
       TF_PLUGIN_CACHE_DIR: ${{ github.workspace }}/.terraform-plugin-cache
     steps:
+      # Every tag: the build tests compare with the last release's patches.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.13"
@@ -78,3 +81,18 @@ jobs:
         with:
           name: trivy-sarif
           path: trivy.sarif
+
+  chrome:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "24"
+      - name: build the patched frontend
+        run: sh tests/chrome/build.sh
+      - name: install the test's dependencies
+        run: npm ci && npx playwright install --with-deps chromium
+        working-directory: tests/chrome
+      - name: chrome tests
+        run: node --test tests/chrome/chrome.test.mjs

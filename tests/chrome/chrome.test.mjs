@@ -1,0 +1,273 @@
+// Renders the webmail and the bridge's pages and asserts that named elements equal the
+// suite kit's tokens, read from the rendered page, so the kit and the app cannot drift.
+import assert from "node:assert/strict";
+import { after, before, describe, test } from "node:test";
+import { chromium } from "playwright";
+import { serve, USER } from "./serve.mjs";
+
+const WIDTHS = [393, 1280];
+const SCHEMES = ["light", "dark"];
+const TOLERANCE = 0.51;
+const SIGNED_OUT = "inactivitySignedOut";
+const TABS = ["Messages", "Contacts", "Calendar", "Tasks", "DMARC"];
+
+let server;
+let browser;
+
+before(async () => {
+  server = await serve();
+  browser = await chromium.launch();
+});
+
+after(async () => {
+  await browser?.close();
+  server?.close();
+});
+
+// `heard` collects the console's messages from before the page loads.
+async function open({ width, scheme, path, ready, signedIn = false, notice, heard }) {
+  const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme, locale: "en-US" });
+  if (signedIn) await context.addCookies([{ name: "alps_logged_in", value: "1", url: server.url }]);
+  if (notice) await context.addInitScript((value) => sessionStorage.setItem("alps-login-notice", value), notice);
+  const page = await context.newPage();
+  page.setDefaultTimeout(4000);
+  if (heard) page.on("console", (message) => heard.push(message.text()));
+  await page.goto(`${server.url}${path}`);
+  await page.waitForSelector(ready);
+  await page.evaluate(() => document.fonts.ready);
+  return page;
+}
+
+const mailbox = (options) => open({ ...options, path: "/#/mailbox/INBOX", ready: "alps-header .suite-switch", signedIn: true });
+const signedOut = (options) => open({ ...options, path: "/#/login", ready: "alps-auth-card .sso-primary", notice: SIGNED_OUT });
+const bridge = (options, name) => open({ ...options, path: `/bridge/${name}`, ready: ".gate" });
+
+// Resolves a kit expression, such as "calc(var(--bar) + 1px)", to pixels in the page.
+const px = (page, expression) =>
+  page.evaluate((value) => {
+    const probe = document.createElement("div");
+    probe.style.cssText = `position:absolute;visibility:hidden;width:${value}`;
+    document.body.append(probe);
+    const width = probe.getBoundingClientRect().width;
+    probe.remove();
+    return width;
+  }, expression);
+
+const token = (page, name) => page.evaluate((key) => getComputedStyle(document.documentElement).getPropertyValue(key).trim(), name);
+
+// The computed value of a property when it is set to a token, for comparison with an element's.
+const resolved = (page, property, expression) =>
+  page.evaluate(([name, value]) => {
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:absolute;visibility:hidden";
+    probe.style[name] = value;
+    document.body.append(probe);
+    const result = getComputedStyle(probe)[name];
+    probe.remove();
+    return result;
+  }, [property, expression]);
+
+const rect = (page, selector) =>
+  page.locator(selector).first().evaluate((node) => {
+    const { x, y, width, height } = node.getBoundingClientRect();
+    return { x, y, width, height };
+  });
+
+const style = (page, selector, property) => page.locator(selector).first().evaluate((node, name) => getComputedStyle(node)[name], property);
+
+function near(actual, expected, message) {
+  assert.ok(Math.abs(actual - expected) <= TOLERANCE, `${message}: ${actual} is not ${expected}`);
+}
+
+async function assertToken(page, property, selector, expression) {
+  assert.equal(await style(page, selector, property), await resolved(page, property, expression), `${selector} ${property} is ${expression}`);
+}
+
+async function assertBarHeight(page, selector) {
+  near((await rect(page, selector)).height, await px(page, "calc(var(--bar) + 1px)"), `${selector} height includes its border`);
+}
+
+const texts = (page, selector) => page.locator(selector).evaluateAll((nodes) => nodes.map((node) => node.textContent.trim()));
+
+async function assertGatePage(page, bar) {
+  await assertBarHeight(page, bar);
+  assert.equal(await page.locator(`${bar} .suite-home`).count(), 1, "the bar holds the home link");
+  assert.equal(await page.locator(`${bar} .suite-switch, ${bar} .suite-avatar, ${bar} .suite-links`).count(), 0, "and nothing else");
+  await assertToken(page, "backgroundColor", bar, "var(--surface)");
+  const gate = await rect(page, ".gate");
+  const width = await px(page, "var(--gate-width)");
+  assert.ok(gate.width <= width + TOLERANCE, `the card is at most ${width} wide, not ${gate.width}`);
+  if (page.viewportSize().width > 600) near(gate.width, width, "the card is the gate width");
+  assert.equal(await style(page, ".gate", "borderTopWidth"), "1px");
+  await assertToken(page, "borderTopLeftRadius", ".gate", "var(--radius)");
+  await assertToken(page, "backgroundColor", ".gate", "var(--surface)");
+}
+
+for (const width of [320, 360, 393, 480]) {
+  for (const label of ["Mail", "Correspondence and more"]) {
+    test(`at ${width}px the header's parts keep apart with the app called ${label}`, async () => {
+      const page = await mailbox({ width, scheme: "light" });
+      await page.locator("alps-suite-bar .suite-switch .menu-text").evaluate((node, text) => { node.textContent = text; }, label);
+      const [bar, search, account] = await Promise.all(["alps-suite-bar", "alps-header .center-section", "alps-header .right-section"].map((selector) => rect(page, selector)));
+      const gap = await px(page, "var(--space-2)");
+      assert.ok(bar.x + bar.width + gap <= search.x + TOLERANCE, `the switcher ends at ${bar.x + bar.width}, the search box starts at ${search.x}`);
+      assert.ok(search.width >= 96, `the search box is ${search.width} wide`);
+      assert.ok(search.x + search.width + gap <= account.x + TOLERANCE, "the search box ends before the account button");
+      assert.ok(account.x + account.width <= width, "the account button is on the page");
+      const button = await rect(page, "alps-suite-bar .suite-switch");
+      assert.ok(button.x + button.width <= bar.x + bar.width + TOLERANCE, "the switcher stays inside the bar");
+      const home = (await rect(page, "alps-suite-bar .suite-home")).width;
+      if (width < 384) assert.equal(home, 0, "below 24rem the switcher's menu is the way home");
+      else assert.ok(home >= (await px(page, "var(--target)")) - TOLERANCE, "the home link shows");
+    });
+  }
+}
+
+for (const width of WIDTHS) {
+  for (const scheme of SCHEMES) {
+    describe(`${width}px ${scheme}`, () => {
+      const view = { width, scheme };
+
+      test("the kit declares its scale", async () => {
+        const page = await mailbox(view);
+        for (const name of ["--space-3", "--text-md", "--text-sm", "--radius", "--mark", "--bar", "--target", "--menu-width", "--gate-width", "--sidebar", "--control", "--text-control"]) {
+          assert.notEqual(await token(page, name), "", `${name} is declared`);
+        }
+        assert.equal(await token(page, "--sidebar"), "16rem");
+        assert.equal(await token(page, "--control"), "2rem");
+      });
+
+      test("the header matches the kit", async () => {
+        const page = await mailbox(view);
+        await assertBarHeight(page, "alps-header");
+        for (const side of ["paddingLeft", "paddingRight"]) {
+          near(parseFloat(await style(page, "alps-header .header-container", side)), await px(page, "var(--space-3)"), `header ${side}`);
+        }
+        const mark = await rect(page, "alps-suite-bar .suite-mark");
+        near(mark.width, await px(page, "var(--mark)"), "mark width");
+        near(mark.height, await px(page, "var(--mark)"), "mark height");
+        await assertToken(page, "fontSize", "alps-suite-bar .suite-name", "var(--text-md)");
+        assert.equal(await style(page, "alps-suite-bar .suite-name", "fontWeight"), "700");
+        await assertToken(page, "backgroundColor", "alps-header", "var(--surface)");
+        await assertToken(page, "backgroundColor", "body", "var(--bg)");
+      });
+
+      test("the switcher is one button that names this app, and its menu lists the suite", async () => {
+        const page = await mailbox(view);
+        const button = "alps-suite-bar .suite-switch";
+        assert.equal((await page.locator(button).innerText()).trim(), "Mail");
+        await assertToken(page, "minHeight", button, "var(--target)");
+        near((await rect(page, button)).height, await px(page, "var(--target)"), "switcher height");
+        assert.equal(await page.locator("alps-suite-bar .suite-links, alps-suite-bar a.navlink").count(), 0, "no inline links");
+        await page.locator(button).click();
+        const panel = "alps-suite-bar alps-popup .popup-content";
+        await page.locator(panel).waitFor({ state: "visible" });
+        near((await rect(page, panel)).width, await px(page, "var(--menu-width)"), "switcher panel width");
+        assert.deepEqual(await texts(page, "alps-suite-bar .dropdown-item"), ["Home", "Docs", "Mail", "Files"]);
+        assert.equal(await page.locator('alps-suite-bar .dropdown-item[aria-current="page"]').innerText(), "Mail");
+        assert.equal(await page.locator("alps-suite-bar .dropdown-item[aria-current]").count(), 1);
+      });
+
+      test("the section tabs follow the kit's links", async () => {
+        const page = await mailbox(view);
+        if (width < 768) {
+          assert.equal(await page.locator("app-header .nav-tab").count(), 0, "a phone has no tabs");
+          return;
+        }
+        assert.deepEqual(await texts(page, "app-header .nav-tab"), TABS);
+        for (const [index] of TABS.entries()) {
+          const tab = `app-header li:nth-child(${index + 1}) .nav-tab`;
+          await assertToken(page, "fontSize", tab, "var(--text-md)");
+          await assertToken(page, "color", tab, "var(--text)");
+          assert.equal(await style(page, tab, "borderBottomWidth"), "3px");
+          assert.ok((await rect(page, tab)).height >= (await px(page, "var(--target)")) - TOLERANCE, "tab is a target tall");
+        }
+        await assertToken(page, "borderBottomColor", 'app-header .nav-tab[aria-current="page"]', "var(--accent)");
+        assert.equal(await style(page, 'app-header .nav-tab[aria-current="page"]', "fontWeight"), "700");
+        assert.equal(await style(page, "app-header li:nth-child(2) .nav-tab", "borderBottomColor"), "rgba(0, 0, 0, 0)");
+      });
+
+      test("the search box keeps room", async () => {
+        const page = await mailbox(view);
+        assert.ok((await rect(page, "alps-header .center-section")).width >= 96, "the search box is at least 96px wide");
+        const name = (await rect(page, "alps-suite-bar .suite-name")).width;
+        if (view.width < 480) {
+          assert.equal(name, 1, "a phone's bar shows the mark without the wordmark");
+          assert.ok((await rect(page, "alps-header .center-section")).width >= 120, "which leaves the search box 7.5rem");
+        } else {
+          assert.ok(name > 1, "the wordmark shows");
+        }
+      });
+
+      test("the account button is initials, and the bar does not show the name", async () => {
+        const page = await mailbox(view);
+        const button = "user-profile-menu .suite-avatar";
+        assert.equal((await page.locator(button).innerText()).trim(), USER.slice(0, 2).toUpperCase());
+        const box = await rect(page, button);
+        near(box.width, await px(page, "var(--target)"), "avatar width");
+        near(box.height, await px(page, "var(--target)"), "avatar height");
+        assert.equal(await style(page, button, "borderTopWidth"), "1px");
+        await assertToken(page, "borderTopLeftRadius", button, "var(--radius)");
+        for (const hidden of [".user-name-text", ".user-address-text", "alps-avatar"]) {
+          assert.equal(await page.locator(`user-profile-menu ${hidden}`).first().isVisible(), false, `${hidden} is not in the bar`);
+        }
+        assert.ok(Boolean(await page.locator(button).getAttribute("aria-label")), "the button is named");
+      });
+
+      test("the account panel opens with the identity", async () => {
+        const page = await mailbox(view);
+        await page.locator("user-profile-menu .suite-avatar").click();
+        const panel = "user-profile-menu alps-popup .popup-content";
+        await page.locator(panel).waitFor({ state: "visible" });
+        near((await rect(page, panel)).width, await px(page, "var(--menu-width)"), "panel width");
+        assert.equal(await style(page, panel, "borderTopWidth"), "1px");
+        assert.equal(await style(page, panel, "boxShadow"), "none");
+        await assertToken(page, "borderTopLeftRadius", panel, "var(--radius)");
+        await assertToken(page, "backgroundColor", panel, "var(--surface)");
+        const identity = await rect(page, "user-profile-menu .menu-identity");
+        assert.ok(identity.y < (await rect(page, "user-profile-menu .dropdown-item")).y, "the identity row is first");
+        assert.match(await page.locator("user-profile-menu .menu-identity").innerText(), new RegExp(USER.slice(0, 12)));
+        const items = page.locator("user-profile-menu .dropdown-item");
+        assert.ok((await items.count()) >= 3);
+        for (const index of await items.evaluateAll((nodes) => nodes.map((_, at) => at))) {
+          const item = `user-profile-menu .dropdown-item >> nth=${index}`;
+          assert.ok((await rect(page, item)).height >= (await px(page, "var(--target)")) - TOLERANCE, `item ${index} is a target tall`);
+          await assertToken(page, "fontSize", item, "var(--text-control)");
+          await assertToken(page, "borderTopLeftRadius", item, "var(--radius)");
+        }
+      });
+
+      test("a primary button takes the kit's text size, radius and height", async () => {
+        const page = await mailbox(view);
+        const button = 'alps-button[variant="primary"] button';
+        await assertToken(page, "fontSize", button, "var(--text-control)");
+        await assertToken(page, "borderTopLeftRadius", button, "var(--radius)");
+        assert.ok((await rect(page, button)).height >= (await px(page, "var(--control)")) - TOLERANCE, "at least --control tall");
+      });
+
+      test("the sidebar is the kit's width", async () => {
+        const page = await mailbox(view);
+        if (width < 768) return;
+        near((await rect(page, "alps-sidebar.desktop-sidebar")).width, await px(page, "var(--sidebar)"), "sidebar width");
+      });
+
+      test("the signed-out card is a gate page", async () => {
+        const page = await signedOut(view);
+        await assertGatePage(page, "alps-auth-card .suite-bar");
+        assert.ok((await rect(page, "alps-auth-card .sso-primary")).height >= (await px(page, "var(--target)")) - TOLERANCE);
+      });
+
+      for (const name of ["failure", "not-found"]) {
+        test(`the bridge's ${name} page is a gate page`, async () => {
+          const heard = [];
+          const page = await bridge({ ...view, heard }, name);
+          await assertGatePage(page, ".suite-bar");
+          near((await rect(page, ".suite-mark")).width, await px(page, "var(--mark)"), "mark width");
+          assert.ok((await page.locator(".suite-mark").evaluate((node) => node.naturalWidth)) > 0, "the icon loads under the page's policy");
+          await assertToken(page, "backgroundColor", "body", "var(--bg)");
+          assert.deepEqual(heard.filter((text) => /Content Security Policy|Refused/.test(text)), []);
+        });
+      }
+    });
+  }
+}

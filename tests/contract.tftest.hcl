@@ -223,8 +223,8 @@ run "build_pipeline_inputs_and_trigger" {
   }
 
   assert {
-    condition     = alltrue([for f in ["buildspec.yml", "build.sh", "run.sh", "theme.css", "icon.svg", "settings.json"] : contains(keys(local.build_files), f)])
-    error_message = "The build inputs must carry the buildspec, scripts, theme, icon and settings."
+    condition     = alltrue([for f in ["buildspec.yml", "build.sh", "run.sh", "theme.css", "suite.css", "icon.svg", "settings.json"] : contains(keys(local.build_files), f)])
+    error_message = "The build inputs must carry the buildspec, scripts, theme, kit, icon and settings."
   }
 
   assert {
@@ -233,7 +233,7 @@ run "build_pipeline_inputs_and_trigger" {
   }
 
   assert {
-    condition     = alltrue([for f in ["suite/alps-suite-bar.ts", "suite/suite-gate-styles.ts", "suite/suite-header-styles.ts", "lib/suite.mjs"] : contains(keys(local.build_files), f)])
+    condition     = alltrue([for f in ["suite/alps-suite-bar.ts", "suite/suite-app-styles.ts", "suite/suite-gate-styles.ts", "suite/suite-header-styles.ts", "lib/suite.mjs"] : contains(keys(local.build_files), f)])
     error_message = "The build inputs must carry the suite bar's sources."
   }
 
@@ -468,6 +468,7 @@ run "suite_and_fonts_reach_the_build_and_the_bridge" {
 
   variables {
     theme_css = ":root { --accent: #0f7a3a; }"
+    suite_css = "/* suite-kit 1 */\n.suite-bar { color: red; }"
     suite = {
       name = "Example"
       url  = "https://example.test/"
@@ -492,6 +493,11 @@ run "suite_and_fonts_reach_the_build_and_the_bridge" {
   }
 
   assert {
+    condition     = local.build_files["suite.css"] == var.suite_css && jsondecode(local.bridge_files["brand.json"]).suite_css == var.suite_css
+    error_message = "The kit must reach the build inputs as suite.css and the bridge's brand.json unchanged."
+  }
+
+  assert {
     condition     = jsondecode(local.bridge_files["brand.json"]).fonts == [{ family = "Example Mono", weight = 700, file = "example-mono-700.woff2" }]
     error_message = "The bridge declares the fonts the webmail serves, without their bytes."
   }
@@ -506,7 +512,8 @@ run "rejects_suite_url_that_is_not_a_path_or_https" {
   command = plan
 
   variables {
-    suite = { name = "Example", url = "javascript:alert(1)" }
+    suite_css = "/* suite-kit 1 */"
+    suite     = { name = "Example", url = "javascript:alert(1)" }
   }
 
   expect_failures = [var.suite]
@@ -516,7 +523,8 @@ run "rejects_suite_path_url" {
   command = plan
 
   variables {
-    suite = { name = "Example", url = "/" }
+    suite_css = "/* suite-kit 1 */"
+    suite     = { name = "Example", url = "/" }
   }
 
   expect_failures = [var.suite]
@@ -526,10 +534,41 @@ run "rejects_unnamed_suite_app" {
   command = plan
 
   variables {
-    suite = { name = "Example", url = "https://example.test/", apps = [{ name = "", url = "https://docs.example.test/" }] }
+    suite_css = "/* suite-kit 1 */"
+    suite     = { name = "Example", url = "https://example.test/", apps = [{ name = "", url = "https://docs.example.test/" }] }
   }
 
   expect_failures = [var.suite]
+}
+
+run "rejects_suite_without_the_kit" {
+  command = plan
+
+  variables {
+    suite = { name = "Example", url = "https://example.test/" }
+  }
+
+  expect_failures = [var.suite_css]
+}
+
+run "rejects_kit_of_another_version" {
+  command = plan
+
+  variables {
+    suite_css = "/* suite-kit 2 */\n.suite-bar {}"
+  }
+
+  expect_failures = [var.suite_css]
+}
+
+run "rejects_kit_that_closes_the_style_element" {
+  command = plan
+
+  variables {
+    suite_css = "/* suite-kit 1 */\n</style><script>alert(1)</script>"
+  }
+
+  expect_failures = [var.suite_css]
 }
 
 run "rejects_font_family_that_breaks_the_stylesheet" {

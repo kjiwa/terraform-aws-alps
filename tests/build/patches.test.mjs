@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  addPlugins, copyTree, ICON_SVG, pinnedTree, read, runPatch, SETTINGS, SKIP_MESSAGE, snapshot, SUITE, writeInputs,
-  write,
+  addPlugins, BUILD_DIR, copyTree, ICON_SVG, pinnedTree, read, releasedBuild, runPatch, SETTINGS, SKIP_MESSAGE, snapshot, SUITE,
+  SUITE_KIT, writeInputs, write,
 } from "./tree.mjs";
 
 const PATCHES = ["patch-10-theme.mjs", "patch-20-paths.mjs", "patch-30-sso.mjs"];
@@ -416,6 +416,12 @@ const ALPS_HEADER = "frontend/src/components/alps-header.ts";
 const AUTH_CARD = "frontend/src/components/alps-auth-card.ts";
 const LOGIN_PAGE = "frontend/src/pages/login-page.ts";
 const SUITE_CONFIG = "frontend/src/components/suite-config.ts";
+const COMPONENTS = "frontend/src/components";
+const ALPS_POPUP = `${COMPONENTS}/alps-popup.ts`;
+const ALPS_BUTTON = `${COMPONENTS}/alps-button.ts`;
+const USER_MENU = `${COMPONENTS}/user-profile-menu.ts`;
+const MAILBOX_PAGE = "frontend/src/pages/mailbox-page.ts";
+const INDEX_CSS = "frontend/src/index.css";
 const suiteSettings = (extra = {}) => ({ "settings.json": JSON.stringify({ ...SETTINGS, suite: SUITE, ...extra }) });
 const suiteConfig = (tree) => JSON.parse(read(tree, SUITE_CONFIG).match(/export const SUITE = (\{[\s\S]*\});/)[1]);
 
@@ -439,16 +445,16 @@ describe("patch-10-theme.mjs with a suite", { skip: skip() }, () => {
   test("puts the suite bar in the header's logo slot, on every width", () => {
     const { tree } = patched(PATCH, suiteSettings());
     const header = read(tree, APP_HEADER);
-    assert.match(header, /<alps-suite-bar crowded><\/alps-suite-bar>\s*\$\{!this\.isMobile/);
+    assert.match(header, /<alps-suite-bar><\/alps-suite-bar>\s*\$\{!this\.isMobile/);
     assert.doesNotMatch(header, /<div class="logo"/);
     assert.match(read(tree, ALPS_HEADER), /`, suiteHeaderStyles\];/);
-    assert.match(read(tree, "frontend/src/components/suite-header-styles.ts"), /height: calc\(3\.5rem \+ 1px\);/);
+    assert.match(read(tree, "frontend/src/components/suite-header-styles.ts"), /height: calc\(var\(--bar\) \+ 1px\);/);
     assert.ok(existsSync(join(tree, "frontend/src/components/alps-suite-bar.ts")));
   });
 
   test("puts the suite bar above the sign-in card", () => {
     const { tree } = patched(PATCH, suiteSettings());
-    assert.match(read(tree, AUTH_CARD), /<header class="suite-header"><alps-suite-bar><\/alps-suite-bar><\/header>/);
+    assert.match(read(tree, AUTH_CARD), /<header class="suite-bar"><alps-suite-bar home-only><\/alps-suite-bar><\/header>/);
     assert.match(read(tree, LOGIN_PAGE), /title="Test Mail"/);
   });
 
@@ -462,9 +468,13 @@ describe("patch-10-theme.mjs with a suite", { skip: skip() }, () => {
 
   test("leaves the header, the card and the page text alone without a suite", () => {
     const { tree } = patched(PATCH, { "settings.json": JSON.stringify({ ...SETTINGS, suite: null, fonts: [] }) });
-    for (const file of [ALPS_HEADER, AUTH_CARD, LOGIN_PAGE]) assert.equal(read(tree, file), read(pristine, file));
+    for (const file of [ALPS_HEADER, AUTH_CARD, LOGIN_PAGE, ALPS_POPUP, USER_MENU, MAILBOX_PAGE, INDEX_CSS]) {
+      assert.equal(read(tree, file), read(pristine, file), file);
+    }
+    assert.equal(read(tree, ALPS_BUTTON), read(pristine, ALPS_BUTTON));
     assert.match(read(tree, "frontend/index.html"), /Alps Webmail requires JavaScript/);
     assert.ok(!existsSync(join(tree, SUITE_CONFIG)));
+    assert.ok(!existsSync(join(tree, `${COMPONENTS}/suite-kit.ts`)));
     assert.ok(!existsSync(join(tree, "frontend/public/fonts")));
   });
 
@@ -480,6 +490,13 @@ describe("patch-10-theme.mjs with a suite", { skip: skip() }, () => {
     [ALPS_HEADER, (t) => t.replace('::slotted([slot="center"])', "::slotted(.center)")],
     [AUTH_CARD, (t) => t.replace('<div class="card">', '<div class="panel">')],
     ["frontend/index.html", (t) => t.replace("Alps Webmail requires", "Webmail requires")],
+    [ALPS_POPUP, (t) => t.replace("    margin: 4px 0;\n  }\n`;", "    margin: 3px 0;\n  }\n`;")],
+    [ALPS_POPUP, (t) => t.replace("transparent transparent;\n    }\n\n  `];", "transparent transparent;\n    }\n    /* x */\n  `];")],
+    [ALPS_BUTTON, (t) => t.replace("white-space: nowrap;\n    }\n  `];", "white-space: nowrap;\n    }\n    /* x */\n  `];")],
+    [USER_MENU, (t) => t.replace(".icon=${'dotsThreeVertical'}", ".icon=${'dotsThree'}")],
+    [USER_MENU, (t) => t.replace("querySelector('alps-icon-btn[slot=\"trigger\"]')", "querySelector('alps-icon-btn')")],
+    [USER_MENU, (t) => t.replace(".user-info {\n        gap: 0;", ".user-info {\n        gap: 1px;")],
+    [MAILBOX_PAGE, (t) => t.replace("const SIDEBAR_WIDTH_DEFAULT = 250;", "const SIDEBAR_WIDTH_DEFAULT = 260;")],
   ]) {
     test(`fails when ${file} lost an anchor`, () => {
       const tree = copyTree(pristine);
@@ -491,6 +508,74 @@ describe("patch-10-theme.mjs with a suite", { skip: skip() }, () => {
       assert.ok(result.stderr.includes(file), result.stderr);
     });
   }
+
+  test("takes the kit: its text beside the aliases that point it at Alps's colours, and as a stylesheet", () => {
+    const { tree } = patched(PATCH, { ...suiteSettings(), "suite.css": `${SUITE_KIT}.suite-home { color: red; }\n` });
+    const css = read(tree, INDEX_CSS);
+    assert.ok(css.includes("\n.suite-home { color: red; }\n"), "the kit is appended to index.css");
+    assert.equal(css.split("--bg: var(--bg-primary);").length, 2, "one alias block");
+    for (const alias of ["--surface: var(--bg-secondary)", "--text: var(--text-primary)", "--muted: var(--text-secondary)", "--border: var(--border-color)", "--accent: var(--accent-color)"]) {
+      assert.ok(css.includes(alias), alias);
+    }
+    assert.ok(css.indexOf(".suite-home { color: red; }") < css.indexOf("--bg: var(--bg-primary);"), "the aliases follow the kit");
+    const kit = read(tree, `${COMPONENTS}/suite-kit.ts`);
+    assert.match(kit, /export const suiteKit = unsafeCSS\("\/\* suite-kit 1 \*\/\\n/);
+    assert.match(kit, /\.suite-home \{ color: red; \}/);
+  });
+
+  test("takes upstream's own radius and text size for buttons and inputs from the kit", () => {
+    const { tree } = patched(PATCH, suiteSettings());
+    const themes = read(tree, "frontend/src/store/themes.ts");
+    for (const bundle of ["alps-light", "alps-dark"]) {
+      for (const [key, value] of [["btn-radius", "var(--radius)"], ["input-radius", "var(--radius)"], ["btn-font-size", "var(--text-control)"], ["input-font-size", "var(--text-control)"]]) {
+        assert.equal(bundleValue(themes, bundle, key), value, `${bundle} ${key}`);
+      }
+    }
+  });
+
+  test("sets the sidebar's default width to the kit's 16rem", () => {
+    const { tree } = patched(PATCH, suiteSettings());
+    assert.match(read(tree, MAILBOX_PAGE), /const SIDEBAR_WIDTH_DEFAULT = 256;/);
+  });
+
+  test("makes the account button the kit's initials button, with the identity in the panel", () => {
+    const { tree } = patched(PATCH, suiteSettings());
+    const menu = read(tree, USER_MENU);
+    assert.doesNotMatch(menu, /<alps-icon-btn\s+slot="trigger"/);
+    assert.match(menu, /<button\s+type="button"\s+class="suite-avatar"\s+slot="trigger"/);
+    assert.match(menu, /aria-label=\$\{notice[\s\S]*?userMenu\.profileOptions'\)\}/);
+    assert.match(menu, /<div class="menu-identity">/);
+    assert.match(menu, /querySelector<HTMLButtonElement>\('button\[slot="trigger"\]'\)\?\.focus\(\)/);
+    assert.match(menu, /`, suiteUserMenuStyles\];/);
+  });
+
+  test("gives menus and buttons the kit's metrics", () => {
+    const { tree } = patched(PATCH, suiteSettings());
+    const popup = read(tree, ALPS_POPUP);
+    assert.match(popup, /\$\{suiteItemStyles\}\n`;/);
+    assert.match(popup, /`, suitePanelStyles\];/);
+    assert.match(read(tree, ALPS_BUTTON), /`, suiteButtonStyles\];/);
+    assert.match(read(tree, `${COMPONENTS}/suite-app-styles.ts`), /min-height: var\(--control\);/);
+  });
+
+  for (const [label, kit, message] of [
+    ["a kit of another version", "/* suite-kit 2 */\n.suite-bar {}", /^patch-10-theme: suite\.css: the first line must be \/\* suite-kit 1 \*\//m],
+    ["a kit without its version line", ".suite-bar {}", /^patch-10-theme: suite\.css: the first line must be/m],
+  ]) {
+    test(`rejects ${label}`, () => {
+      const result = runPatch(PATCH[0], copyTree(pristine), writeInputs({ ...suiteSettings(), "suite.css": kit }));
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, message);
+    });
+  }
+
+  test("rejects a suite without suite.css", () => {
+    const inputs = writeInputs(suiteSettings());
+    rmSync(join(inputs, "suite.css"));
+    const result = runPatch(PATCH[0], copyTree(pristine), inputs);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /^patch-10-theme: suite\.css: missing from the build inputs/m);
+  });
 
   for (const [label, suite] of [
     ["a script URL", { ...SUITE, url: "javascript:alert(1)" }],
@@ -578,6 +663,14 @@ describe("patch-30-sso.mjs with a suite", { skip: skip() }, () => {
     assert.doesNotMatch(header, /window\.location\.hash = '#\/login'/);
   });
 
+  test("the unsent-drafts confirmation still stands in front of the redirect", () => {
+    const header = read(patched(PATCHES_10_30, suiteSettings()).tree, ALPS_HEADER);
+    assert.match(header, /new DraftFlushError\(\);\s*return;\s*\}\s*await this\.endSession\('signedOut'\)/);
+    assert.match(header, /failure\.keepRecoveryCopy\(\);\s*await this\.endSession\('signedOutDraftsKept'\)/);
+    assert.ok(header.indexOf("private async endSession") < header.indexOf("window.location.replace("));
+    assert.equal(header.split("window.location.replace(").length, 2);
+  });
+
   test("an idle sign-out keeps the card, with the reason and the way back", () => {
     const { tree } = patched(PATCHES_10_30, suiteSettings({ suite: { ...SUITE, url: "https://home.example.test/" } }));
     const login = read(tree, LOGIN_PAGE);
@@ -590,5 +683,24 @@ describe("patch-30-sso.mjs with a suite", { skip: skip() }, () => {
   test("without a suite the header keeps its own sign-out", () => {
     const { tree } = patched(["patch-30-sso.mjs"]);
     assert.equal(read(tree, ALPS_HEADER), read(pristine, ALPS_HEADER));
+  });
+});
+
+describe("without a suite, the patches make what v0.5.0 made", { skip: skip() }, () => {
+  const RELEASE = "v0.5.0";
+  const released = releasedBuild(RELEASE);
+  const noSuite = { ...FOCUS_INPUTS, "settings.json": JSON.stringify({ ...SETTINGS, suite: null, fonts: [] }) };
+
+  test("the whole tree is the same", { skip: released ? false : `no ${RELEASE} tag to compare with` }, () => {
+    const [now, before] = [BUILD_DIR, released].map((buildDir) => {
+      const tree = copyTree(pristine);
+      const inputsDir = writeInputs(noSuite);
+      for (const name of PATCHES) assert.equal(runPatch(name, tree, inputsDir, buildDir).status, 0, name);
+      return tree;
+    });
+    assert.deepEqual(snapshot(now), snapshot(before));
+    for (const file of [ALPS_BUTTON, ALPS_POPUP, USER_MENU, MAILBOX_PAGE, INDEX_CSS]) {
+      assert.equal(read(now, file), read(before, file), file);
+    }
   });
 });

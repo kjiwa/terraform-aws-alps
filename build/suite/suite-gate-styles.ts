@@ -1,7 +1,10 @@
 import { css } from 'lit';
+import { suiteKit } from './suite-kit';
 
 /** The suite bar over a gate card, centered below it. Added to alps-auth-card. */
 export const suiteGateStyles = css`
+  ${suiteKit}
+
   :host {
     flex-direction: column;
     align-items: stretch;
@@ -10,68 +13,47 @@ export const suiteGateStyles = css`
     height: 100vh;
     height: 100dvh;
     overflow: auto;
-    background: var(--bg-primary, #ffffff);
-  }
-
-  .suite-header {
-    position: relative;
-    display: flex;
-    flex: none;
-    align-items: center;
-    box-sizing: border-box;
-    height: calc(3.5rem + 1px);
-    padding: 0 1rem;
-    border-bottom: 1px solid var(--border-color, #e5e7eb);
-    background: var(--bg-secondary, #f9fafb);
+    background: var(--bg);
   }
 
   .gate-main {
-    display: flex;
     flex: 1 0 auto;
-    padding: 1.5rem 1rem;
+    padding-inline: var(--space-3);
   }
 
-  .card {
-    box-sizing: border-box;
-    width: min(100%, 26rem);
-    max-width: none;
-    margin: auto;
-    padding: 1.5rem;
-    border: 1px solid var(--border-color, #e5e7eb);
-    border-radius: 0.5rem;
-    background: var(--bg-secondary, #f9fafb);
-    box-shadow: none;
+  .gate-body {
+    color: var(--text);
     overflow-wrap: anywhere;
   }
 
   h1 {
-    margin: 0 0 0.5rem;
-    font-size: 1.5rem;
+    margin: 0 0 var(--space-2);
+    font-size: var(--text-xl);
     line-height: 1.5;
     text-align: start;
   }
 
   p.subtitle {
-    margin: 0 0 1.5rem;
-    font-size: 1rem;
+    margin: 0 0 var(--space-4);
+    font-size: var(--text-md);
     text-align: start;
   }
 `;
 
-/** Full-width controls of the suite's size on the sign-in and signed-out cards. */
+/** Full-width controls of the kit's size on the sign-in and signed-out cards. */
 export const suiteLoginStyles = css`
   .native-input,
   .submit-btn {
-    height: 2.75rem;
-    border-radius: 0.5rem;
+    height: var(--target);
+    border-radius: var(--radius);
   }
 
   .submit-btn {
-    font-size: 1rem;
+    font-size: var(--text-control);
   }
 
   .checkbox-group label {
-    min-height: 2.75rem;
+    min-height: var(--target);
     align-items: center;
   }
 
@@ -81,12 +63,12 @@ export const suiteLoginStyles = css`
 
   .submit-btn:focus-visible,
   .sso-actions a:focus-visible {
-    outline: 3px solid var(--focus, var(--accent-color, #2563eb));
-    outline-offset: 2px;
+    outline: var(--ring);
+    outline-offset: var(--ring-offset);
   }
 
   .sso-actions {
-    gap: 0.5rem;
+    gap: var(--space-2);
     margin-top: 0;
   }
 
@@ -95,24 +77,24 @@ export const suiteLoginStyles = css`
     align-items: center;
     justify-content: center;
     box-sizing: border-box;
-    min-height: 2.75rem;
-    padding: 0 1.5rem;
-    border-radius: 0.5rem;
-    font-size: 1rem;
+    min-height: var(--target);
+    padding: 0 var(--space-4);
+    border-radius: var(--radius);
+    font-size: var(--text-control);
   }
 
   .sso-actions .sso-primary:hover {
-    border-color: color-mix(in srgb, var(--accent-fill, #2563eb) 85%, var(--text-primary, #111827));
-    background: color-mix(in srgb, var(--accent-fill, #2563eb) 85%, var(--text-primary, #111827));
+    border-color: color-mix(in srgb, var(--accent-fill, #2563eb) 85%, var(--text));
+    background: color-mix(in srgb, var(--accent-fill, #2563eb) 85%, var(--text));
   }
 
-  /* The link's 44px target already pads the card's lower edge. */
+  /* The link's target already pads the card's lower edge. */
   .sso-actions .sso-secondary {
-    margin-bottom: -0.5rem;
+    margin-bottom: calc(-1 * var(--space-2));
     align-self: flex-start;
     padding: 0;
     border: 0;
-    font-size: 0.875rem;
+    font-size: var(--text-sm);
     text-decoration: underline;
   }
 `;

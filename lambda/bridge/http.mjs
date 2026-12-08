@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-const STYLESHEET = readFileSync(new URL("./page.css", import.meta.url), "utf8");
+const readStyles = (name) => readFileSync(new URL(`./${name}`, import.meta.url), "utf8");
+const STYLESHEET = readStyles("page.css");
+// What the suite kit gives a deployment that has one.
+const STANDALONE = readStyles("standalone.css");
 
 const SECURITY_HEADERS = {
   "strict-transport-security": "max-age=63072000; includeSubDomains; preload",
@@ -40,45 +43,24 @@ const escapeHtml = (text) =>
 const fontFace = ({ family, weight, file }) =>
   `@font-face { font-family: "${family}"; font-weight: ${weight}; font-display: swap; src: url("/fonts/${file}") format("woff2"); }`;
 
-// The theme comes last so its tokens win. The HTML parser turns CRLF into LF, so
-// the text is normalized before it is hashed.
-const styleText = (themeCss, fonts) =>
-  `\n${[...fonts.map(fontFace), STYLESHEET, themeCss ?? ""].join("\n")}\n`.replace(/\r\n?/g, "\n");
+// The kit comes first and the theme last, so the theme's tokens win. The HTML parser
+// turns CRLF into LF, so the text is normalized before it is hashed.
+const styleText = (suiteCss, themeCss, fonts) =>
+  `\n${[...fonts.map(fontFace), suiteCss ?? STANDALONE, STYLESHEET, themeCss ?? ""].join("\n")}\n`.replace(/\r\n?/g, "\n");
 
 const htmlHeaders = (style) => ({
   "content-type": "text/html; charset=utf-8",
   "content-security-policy": `default-src 'none'; style-src 'sha256-${createHash("sha256").update(style).digest("base64")}'; img-src 'self'; font-src 'self'; frame-ancestors 'none'; form-action 'none'`,
 });
 
-const suiteLink = (className, { name, url, current }) =>
-  `<li><a class="${className}" href="${escapeHtml(url)}"${current ? ' aria-current="true"' : ""}><span>${escapeHtml(name)}</span></a></li>`;
-
-function suiteBar(suite, title) {
-  if (!suite) {
-    return "";
-  }
-  const links = [
-    { name: "Home", url: suite.url },
-    ...(suite.apps ?? []).map((app) => ({ ...app, current: app.name === title })),
-  ];
-  const list = (className) => links.map((link) => suiteLink(className, link)).join("\n");
-  const label = links.some((link) => link.current) ? title : "Apps";
-  return `<header class="suite-bar">
+// A gate page's bar holds the home link alone.
+const suiteBar = (suite) =>
+  suite
+    ? `<header class="suite-bar">
 <a class="suite-home" href="${escapeHtml(suite.url)}"><img class="suite-mark" src="/favicon.svg" alt="" width="28" height="28"><span class="suite-name">${escapeHtml(suite.name)}</span></a>
-<nav class="suite-switcher" aria-label="Switch app">
-<ul class="suite-links">
-${list("navlink")}
-</ul>
-<details class="suite-menu">
-<summary><span class="menu-text">${escapeHtml(label)}</span></summary>
-<ul class="menu-list">
-${list("menu-item")}
-</ul>
-</details>
-</nav>
 </header>
-`;
-}
+`
+    : "";
 
 const documentOf = ({ heading, message, action, note }, { title, suite, style, bar }) => `<!doctype html>
 <html lang="en">
@@ -93,20 +75,22 @@ const documentOf = ({ heading, message, action, note }, { title, suite, style, b
 <body>
 ${bar}<main>
 <section class="gate">
+<div class="gate-body">
 <p class="service">${escapeHtml(title)}</p>
 <h1>${heading}</h1>
 <p class="lede">${message}</p>
 <a class="button primary" href="${escapeHtml(action[0])}">${action[1]}</a>
-${note ? `<p class="gate-note"><a class="note-link" href="${escapeHtml(note[0])}">${note[1]}</a></p>\n` : ""}</section>
+${note ? `<p class="gate-note"><a class="note-link" href="${escapeHtml(note[0])}">${note[1]}</a></p>\n` : ""}</div>
+</section>
 </main>
 </body>
 </html>
 `;
 
 // The bridge's two pages, dressed once from brand.json.
-export function createPages({ title = "Mail", suite = null, theme_css: themeCss, fonts = [] }, portalUrl) {
-  const style = styleText(themeCss, fonts);
-  const frame = { title, suite, style, bar: suiteBar(suite, title) };
+export function createPages({ title = "Mail", suite = null, suite_css: suiteCss, theme_css: themeCss, fonts = [] }, portalUrl) {
+  const style = styleText(suiteCss, themeCss, fonts);
+  const frame = { title, suite, style, bar: suiteBar(suite) };
   const headers = { ...SECURITY_HEADERS, ...htmlHeaders(style) };
   const page = (statusCode, content, cookies = []) => ({
     statusCode,
