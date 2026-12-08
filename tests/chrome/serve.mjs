@@ -74,7 +74,7 @@ const api = (path) => {
   }
   if (path === "/mailboxes") return { Mailboxes: MAILBOXES, MailboxesVersion: "1" };
   if (path === "/mailboxes/INBOX") return listing();
-  if (path === "/settings") return {};
+  if (path === "/settings" || path === "/settings/2fa") return {};
   if (path === "/accounts") return { accounts: [] };
   const open = path.match(/^\/mailboxes\/INBOX\/messages\/(\d+)$/);
   return open ? opened(open[1]) : null;

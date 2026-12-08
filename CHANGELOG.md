@@ -2,6 +2,12 @@
 
 All notable changes are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and the project follows [Semantic Versioning](https://semver.org/). Until 1.0.0, a minor release may include breaking changes.
 
+## [0.6.1] - 2026-12-07
+
+### Fixed
+
+- With a `suite`, menu rows are set in the theme's body font. A row that is a button took the browser's own, which showed in the account menu and the folder menus.
+
 ## [0.6.0] - 2026-12-07
 
 ### Added

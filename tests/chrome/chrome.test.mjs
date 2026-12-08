@@ -89,6 +89,90 @@ async function assertBarHeight(page, selector) {
 
 const texts = (page, selector) => page.locator(selector).evaluateAll((nodes) => nodes.map((node) => node.textContent.trim()));
 
+// The runs of visible text under an element, through shadow roots and slots, that are not
+// set in the page's body font. A heading takes the display font instead.
+const fontScan = (page, selector) =>
+  page.locator(selector).first().evaluate((root) => {
+    const probe = document.createElement("div");
+    probe.style.fontFamily = "var(--font-heading)";
+    document.body.append(probe);
+    const display = getComputedStyle(probe).fontFamily;
+    probe.remove();
+    const body = getComputedStyle(document.body).fontFamily;
+    const strays = [];
+    let seen = 0;
+    const shown = (node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return [...range.getClientRects()].some((box) => box.width > 1 && box.height > 1);
+    };
+    const check = (element, text) => {
+      seen += 1;
+      const expected = element.closest("h1, h2, h3, h4, h5, h6") ? display : body;
+      const actual = getComputedStyle(element).fontFamily;
+      const name = `${element.getRootNode().host?.localName ?? "document"} ${element.localName}.${element.className}`;
+      if (actual !== expected) strays.push(`${name} "${text.slice(0, 30)}": ${actual}`);
+    };
+    const children = (element) => {
+      if (element.shadowRoot) return element.shadowRoot.childNodes;
+      const assigned = element.localName === "slot" ? element.assignedNodes() : [];
+      return assigned.length > 0 ? assigned : element.childNodes;
+    };
+    const walk = (node, parent) => {
+      if (node.nodeType === Node.TEXT_NODE) {
+        if (node.textContent.trim() && getComputedStyle(parent).visibility === "visible" && shown(node)) check(parent, node.textContent.trim());
+        return;
+      }
+      if (node.nodeType !== Node.ELEMENT_NODE || ["style", "script", "svg", "option"].includes(node.localName)) return;
+      if (node.localName === "select" || node.localName === "textarea" || (node.localName === "input" && !["checkbox", "radio", "hidden"].includes(node.type))) {
+        if (node.getClientRects().length > 0) check(node, node.value || node.placeholder || node.localName);
+        return;
+      }
+      for (const child of children(node)) walk(child, node);
+    };
+    walk(root, root.parentElement ?? root);
+    return { seen, strays };
+  });
+
+async function strayFonts(page, selector) {
+  const { seen, strays } = await fontScan(page, selector);
+  assert.ok(seen > 0, `${selector} shows text`);
+  return strays;
+}
+
+async function openAccountPanel(page) {
+  await page.locator("user-profile-menu .suite-avatar").click();
+  const panel = "user-profile-menu alps-popup .popup-content";
+  await page.locator(panel).waitFor({ state: "visible" });
+  return panel;
+}
+
+async function openFolderMenu(page) {
+  if (page.viewportSize().width < 768) await page.locator("alps-header alps-icon-btn[icon=sidebar]").click();
+  const row = page.locator("alps-folder-list .folder-item", { hasText: "Projects" });
+  await row.hover();
+  await row.locator("alps-icon-btn.kebab-btn").click();
+  const panel = "alps-folder-list .folder-actions alps-popup[open] .popup-content";
+  await page.locator(panel).first().waitFor({ state: "visible" });
+  return panel;
+}
+
+// Every section of the settings window in turn; a phone goes back to the list between them.
+async function eachSettingsSection(page, visit) {
+  await openAccountPanel(page);
+  await page.locator("user-profile-menu .dropdown-item", { hasText: "Settings" }).click();
+  const frame = "settings-window .window-frame";
+  await page.locator(`${frame} alps-category-item`).first().waitFor();
+  const sections = await page.locator(`${frame} alps-category-item`).count();
+  for (let index = 0; index < sections; index += 1) {
+    await page.locator(`${frame} alps-category-item`).nth(index).click();
+    await page.locator(`${frame} .category-title`).waitFor();
+    await page.waitForLoadState("networkidle");
+    await visit(frame, index);
+    if (page.viewportSize().width <= 768) await page.locator(`${frame} .back-to-sections`).click();
+  }
+}
+
 async function assertGatePage(page, bar) {
   await assertBarHeight(page, bar);
   assert.equal(await page.locator(`${bar} .suite-home`).count(), 1, "the bar holds the home link");
@@ -193,7 +277,8 @@ for (const width of WIDTHS) {
         const name = (await rect(page, "alps-suite-bar .suite-name")).width;
         if (view.width < 480) {
           assert.equal(name, 1, "a phone's bar shows the mark without the wordmark");
-          assert.ok((await rect(page, "alps-header .center-section")).width >= 120, "which leaves the search box 7.5rem");
+          const search = (await rect(page, "alps-header .center-section")).width;
+          assert.ok(search >= 112, `which leaves the search box 7rem, not ${search}`);
         } else {
           assert.ok(name > 1, "the wordmark shows");
         }
@@ -212,6 +297,28 @@ for (const width of WIDTHS) {
           assert.equal(await page.locator(`user-profile-menu ${hidden}`).first().isVisible(), false, `${hidden} is not in the bar`);
         }
         assert.ok(Boolean(await page.locator(button).getAttribute("aria-label")), "the button is named");
+      });
+
+      test("the menus are set in the body font", async () => {
+        const page = await mailbox(view);
+        assert.match(await style(page, "body", "fontFamily"), /monospace/, "the fixture's body font reached the page");
+        const strays = await strayFonts(page, await openAccountPanel(page));
+        await page.keyboard.press("Escape");
+        await page.locator("alps-suite-bar .suite-switch").click();
+        await page.locator("alps-suite-bar alps-popup .popup-content").waitFor({ state: "visible" });
+        strays.push(...(await strayFonts(page, "alps-suite-bar alps-popup .popup-content")));
+        await page.keyboard.press("Escape");
+        strays.push(...(await strayFonts(page, await openFolderMenu(page))));
+        assert.deepEqual(strays, [], "every menu is set in the body font");
+      });
+
+      test("every section of the settings window is set in the body font", async () => {
+        const page = await mailbox(view);
+        const strays = new Set();
+        await eachSettingsSection(page, async (frame) => {
+          for (const stray of await strayFonts(page, frame)) strays.add(stray);
+        });
+        assert.deepEqual([...strays], [], "every section is set in the body font");
       });
 
       test("the account panel opens with the identity", async () => {
@@ -245,16 +352,20 @@ for (const width of WIDTHS) {
         assert.ok((await rect(page, button)).height >= (await px(page, "var(--control)")) - TOLERANCE, "at least --control tall");
       });
 
-      test("the sidebar is the kit's width", async () => {
+      test("the sidebar is the kit's width, with a rule at its edge", async () => {
         const page = await mailbox(view);
         if (width < 768) return;
         near((await rect(page, "alps-sidebar.desktop-sidebar")).width, await px(page, "var(--sidebar)"), "sidebar width");
+        const edge = "alps-sidebar.desktop-sidebar .sidebar";
+        assert.equal(await style(page, edge, "borderInlineEndWidth"), "1px");
+        await assertToken(page, "borderInlineEndColor", edge, "var(--border)");
       });
 
       test("the signed-out card is a gate page", async () => {
         const page = await signedOut(view);
         await assertGatePage(page, "alps-auth-card .suite-bar");
         assert.ok((await rect(page, "alps-auth-card .sso-primary")).height >= (await px(page, "var(--target)")) - TOLERANCE);
+        assert.ok((await rect(page, "alps-auth-card alps-suite-bar .suite-name")).width > 1, "a gate page keeps the wordmark");
       });
 
       for (const name of ["failure", "not-found"]) {

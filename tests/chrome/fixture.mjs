@@ -8,6 +8,7 @@ export const FIXTURE_THEME = `:root {
   --accent: light-dark(#1d4ed8, #8ab4ff);
   --on-accent: light-dark(#ffffff, #0b1220);
   --focus: light-dark(#1d4ed8, #8ab4ff);
+  --font-body: ui-monospace, monospace;
 }
 `;
 
