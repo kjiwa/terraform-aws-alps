@@ -195,8 +195,10 @@ async function eachSettingsSection(page, visit) {
   await page.locator(`${frame} alps-category-item`).first().waitFor();
   const sections = await page.locator(`${frame} alps-category-item`).count();
   for (let index = 0; index < sections; index += 1) {
-    await page.locator(`${frame} alps-category-item`).nth(index).click();
-    await page.locator(`${frame} .category-title`).waitFor();
+    const item = page.locator(`${frame} alps-category-item`).nth(index);
+    const label = (await item.innerText()).trim();
+    await item.click();
+    await page.locator(`${frame} .category-title`, { hasText: label }).waitFor();
     await page.waitForLoadState("networkidle");
     await visit(frame, index);
     if (page.viewportSize().width <= 768) await page.locator(`${frame} .back-to-sections`).click();
