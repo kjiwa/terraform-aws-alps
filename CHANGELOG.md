@@ -9,7 +9,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 - **Breaking:** `modules/mail-backup` takes `password_parameter_prefix` and `mail_domain` in place of `mailboxes`. Each run lists the parameters under the prefix, so a mailbox added or removed needs no apply.
 - `scripts/mail-restore.sh` generates the mbsync configuration for the one address from `config/settings`, so restoring needs no backup run since the mailbox was created. `--push` first checks that the password parameter exists.
 - The apply deletes the `config/mbsyncrc` object. `scripts/mail-restore.sh` from this release needs this release applied.
-- The webmail's `Strict-Transport-Security` header is `max-age=63072000; includeSubDomains; preload`, as the sign-in bridge's is.
+- The webmail and the sign-in bridge send `Strict-Transport-Security: max-age=63072000; includeSubDomains`, without `preload`: that word lets anyone submit a domain to the browsers' preload list.
 
 ## [0.7.0] - 2026-12-08
 

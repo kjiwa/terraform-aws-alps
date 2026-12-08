@@ -7,7 +7,7 @@ const STYLESHEET = readStyles("page.css");
 const STANDALONE = readStyles("standalone.css");
 
 const SECURITY_HEADERS = {
-  "strict-transport-security": "max-age=63072000; includeSubDomains; preload",
+  "strict-transport-security": "max-age=63072000; includeSubDomains",
   "cache-control": "no-store",
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
