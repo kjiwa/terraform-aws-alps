@@ -28,12 +28,15 @@ _matches() {
 # The address becomes a directory that `sync --delete` writes into, and part of
 # the command that reads the password.
 _require_address() {
+  # grep matches line by line, so a second line would pass unchecked.
   case "$1" in
+  */* | *"
+"*) die "not a mailbox address: $1" ;;
   *@*) ;;
   *) die "not a mailbox address: $1" ;;
   esac
-  is_mailbox_handle "${1%@*}" && _matches "${1##*@}" '^[a-z0-9][a-z0-9.-]*$' ||
-    die "not a mailbox address: $1"
+  is_mailbox_handle "${1%@*}" || die "not a mailbox address: $1"
+  _matches "${1##*@}" '^[a-z0-9][a-z0-9.-]*$' || die "not a mailbox address: $1"
 }
 
 # _setting SETTINGS KEY PATTERN: prints KEY's value. It is read as data and
@@ -81,7 +84,7 @@ EOF
 # _require_parameter REGION NAME: the push signs in with this password.
 _require_parameter() {
   aws ssm get-parameter --region "$1" --name "$2" --query Parameter.Name --output text >/dev/null ||
-    die "cannot read the password parameter $2; add the person in the portal first"
+    die "cannot read the password parameter $2; check that it exists and that you may read it"
 }
 
 # mbsync does not de-duplicate against the server: pushing into a mailbox that

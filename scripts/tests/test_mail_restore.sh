@@ -111,13 +111,19 @@ _test_missing_parameter() {
   _test_missing_out="$(_restore "b@example.test" --push archive b@example.test 2>&1)" || _test_missing_status=$?
   STUB_NO_PARAMETER=""
   assert_eq "a mailbox without a password parameter is refused" 1 "$_test_missing_status"
-  assert_eq "the refusal says to add the person" 1 \
-    "$(printf '%s\n' "$_test_missing_out" | grep -c "add the person in the portal first")"
+  assert_eq "the refusal says what to check" 1 \
+    "$(printf '%s\n' "$_test_missing_out" | grep -c "check that it exists and that you may read it")"
   assert_eq "it is refused before the confirmation" 0 \
     "$(printf '%s\n' "$_test_missing_out" | grep -c "to confirm")"
   assert_eq "a refused mailbox gets nothing" 0 "$(_pushes)"
   assert_status "a refused mailbox keeps its sync state" 0 \
     test -e "$WORK/user/mail-backup/b@example.test/INBOX/.mbsyncstate"
+}
+
+_test_multiline_address() {
+  assert_status "an address with a second line is refused" 1 \
+    _restore "$ADDRESS" archive "a
+/../../x@example.test"
 }
 
 # _refused_settings NAME SETTINGS
@@ -159,6 +165,7 @@ main() {
   _test_download
   _test_push
   _test_missing_parameter
+  _test_multiline_address
   _test_settings
   _test_arguments
 
