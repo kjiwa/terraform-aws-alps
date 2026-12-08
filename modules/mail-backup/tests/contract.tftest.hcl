@@ -56,6 +56,56 @@ run "the_build_reads_only_under_the_prefix" {
   }
 }
 
+run "no_offsite_bucket_no_mirror" {
+  command = plan
+
+  assert {
+    condition     = length([for v in aws_codebuild_project.this.environment[0].environment_variable : v if startswith(v.name, "OFFSITE_")]) == 0
+    error_message = "A null off-site bucket must pass the build no mirror."
+  }
+
+  assert {
+    condition     = length([for s in data.aws_iam_policy_document.this.statement : s if contains(s.actions, "s3:PutObject")]) == 1
+    error_message = "A null off-site bucket must grant no write outside the archive."
+  }
+}
+
+run "an_offsite_bucket_is_written_only_under_mail" {
+  command = plan
+
+  # Statements are matched by resource, which needs every statement's ARN known.
+  override_resource {
+    target          = aws_s3_bucket.this
+    values          = { arn = "arn:aws:s3:::example-archive" }
+    override_during = plan
+  }
+
+  override_resource {
+    target          = aws_cloudwatch_log_group.this
+    values          = { arn = "arn:aws:logs:ca-central-1:123456789012:log-group:example" }
+    override_during = plan
+  }
+
+  variables {
+    offsite_bucket = { name = "example-offsite", region = "us-west-2" }
+  }
+
+  assert {
+    condition     = tomap({ for v in aws_codebuild_project.this.environment[0].environment_variable : v.name => v.value if startswith(v.name, "OFFSITE_") }) == tomap({ OFFSITE_BUCKET = "example-offsite", OFFSITE_REGION = "us-west-2" })
+    error_message = "The build must receive the off-site bucket and its region."
+  }
+
+  assert {
+    condition     = one([for s in data.aws_iam_policy_document.this.statement : s.actions if contains(s.resources, "arn:aws:s3:::example-offsite")]) == toset(["s3:ListBucket"])
+    error_message = "The build may only list the off-site bucket."
+  }
+
+  assert {
+    condition     = one([for s in data.aws_iam_policy_document.this.statement : s.actions if contains(s.resources, "arn:aws:s3:::example-offsite/mail/*")]) == toset(["s3:PutObject", "s3:DeleteObject"])
+    error_message = "The build may only write and mark deleted under mail/ off-site."
+  }
+}
+
 run "restore_reads_nothing_the_build_wrote" {
   command = plan
 
@@ -159,4 +209,24 @@ run "rejects_a_one_time_schedule" {
   }
 
   expect_failures = [var.schedule]
+}
+
+run "rejects_an_offsite_bucket_arn" {
+  command = plan
+
+  variables {
+    offsite_bucket = { name = "arn:aws:s3:::example-offsite", region = "us-west-2" }
+  }
+
+  expect_failures = [var.offsite_bucket]
+}
+
+run "rejects_an_offsite_region_that_is_not_a_region_code" {
+  command = plan
+
+  variables {
+    offsite_bucket = { name = "example-offsite", region = "Oregon" }
+  }
+
+  expect_failures = [var.offsite_bucket]
 }

@@ -41,6 +41,15 @@ resource "aws_codebuild_project" "this" {
       name  = "IMAP_HOST"
       value = var.imap_host
     }
+
+    dynamic "environment_variable" {
+      for_each = local.offsite_environment
+
+      content {
+        name  = environment_variable.key
+        value = environment_variable.value
+      }
+    }
   }
 
   logs_config {

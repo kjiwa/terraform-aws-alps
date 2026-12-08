@@ -2,6 +2,12 @@
 
 All notable changes are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and the project follows [Semantic Versioning](https://semver.org/). Until 1.0.0, a minor release may include breaking changes.
 
+## [0.9.0] - 2026-12-08
+
+### Added
+
+- `modules/mail-backup` input `offsite_bucket` (`name`, `region`): each run also mirrors every mailbox into that bucket, normally in another account, and fails when the mirror does. The bucket and its policy are the caller's.
+
 ## [0.8.0] - 2026-12-08
 
 ### Changed

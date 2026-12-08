@@ -1,7 +1,7 @@
 version: 0.2
 
 # The project passes ARCHIVE_BUCKET, PASSWORD_PARAMETER_PREFIX, MAIL_DOMAIN and
-# IMAP_HOST.
+# IMAP_HOST, and with an off-site mirror OFFSITE_BUCKET and OFFSITE_REGION.
 phases:
   install:
     commands:
