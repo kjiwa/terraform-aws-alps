@@ -41,6 +41,24 @@ data "aws_iam_policy_document" "this" {
     resources = ["${aws_s3_bucket.this.arn}/config/*"]
   }
 
+  dynamic "statement" {
+    for_each = local.offsite_bucket_arns
+
+    content {
+      actions   = ["s3:ListBucket"]
+      resources = [statement.value]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = local.offsite_bucket_arns
+
+    content {
+      actions   = ["s3:PutObject", "s3:DeleteObject"]
+      resources = ["${statement.value}/mail/*"]
+    }
+  }
+
   # Listing by path is authorized against the path itself, reading against each
   # parameter under it.
   statement {

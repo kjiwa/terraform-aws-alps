@@ -1,6 +1,7 @@
 #!/bin/sh
 # Pulls the mailbox of each password parameter under PASSWORD_PARAMETER_PREFIX
-# into ARCHIVE_BUCKET. Run by buildspec.yml.
+# into ARCHIVE_BUCKET, then mirrors it into OFFSITE_BUCKET in OFFSITE_REGION when
+# set. Run by buildspec.yml.
 set -eu
 
 readonly MAIL_DIR="$HOME/mail-backup"
@@ -18,6 +19,10 @@ _require_environment() {
   if [ -z "${ARCHIVE_BUCKET:-}" ] || [ -z "${PASSWORD_PARAMETER_PREFIX:-}" ] ||
     [ -z "${MAIL_DOMAIN:-}" ] || [ -z "${IMAP_HOST:-}" ] || [ -z "${AWS_REGION:-}" ]; then
     printf 'ARCHIVE_BUCKET, PASSWORD_PARAMETER_PREFIX, MAIL_DOMAIN, IMAP_HOST and AWS_REGION are required\n' >&2
+    return 1
+  fi
+  if [ -n "${OFFSITE_BUCKET:-}" ] && [ -z "${OFFSITE_REGION:-}" ]; then
+    printf 'OFFSITE_REGION is required with OFFSITE_BUCKET\n' >&2
     return 1
   fi
 }
@@ -49,16 +54,23 @@ _backup_mailbox() {
   _backup_mailbox_status=0
   mbsync "backup-$1" || _backup_mailbox_status=1
   _upload "$_backup_mailbox_dir" "$_backup_mailbox_url" || return 1
+  if [ -n "${OFFSITE_BUCKET:-}" ]; then
+    _upload "$_backup_mailbox_dir" "s3://$OFFSITE_BUCKET/mail/$1" --region "$OFFSITE_REGION" || return 1
+  fi
   return "$_backup_mailbox_status"
 }
 
 # Messages go first: sync state that arrived without its messages would record
 # them as archived, and mbsync would never pull them again.
+# _upload DIR URL [SYNC_ARGUMENT...]
 _upload() {
-  aws s3 sync --only-show-errors "$1" "$2" --delete \
-    --exclude '*.mbsyncstate*' --exclude '*.uidvalidity' || return 1
-  aws s3 sync --only-show-errors "$1" "$2" --delete \
-    --exclude '*' --include '*.mbsyncstate*' --include '*.uidvalidity'
+  _upload_dir="$1"
+  _upload_url="$2"
+  shift 2
+  aws s3 sync --only-show-errors "$_upload_dir" "$_upload_url" --delete \
+    --exclude '*.mbsyncstate*' --exclude '*.uidvalidity' "$@" || return 1
+  aws s3 sync --only-show-errors "$_upload_dir" "$_upload_url" --delete \
+    --exclude '*' --include '*.mbsyncstate*' --include '*.uidvalidity' "$@"
 }
 
 # One broken mailbox must not stop the others.

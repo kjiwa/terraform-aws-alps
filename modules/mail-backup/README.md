@@ -32,6 +32,21 @@ The build installs `isync` from the Ubuntu archive each run, so it needs no imag
 
 With `alarm_topic_arn` set, one alarm fires when two days in a row have no successful build. A new alarm has no history, so it can report ALARM until the first build succeeds.
 
+## Off-site mirror
+
+With `offsite_bucket` set, each run uploads every mailbox a second time, to `mail/<address>/` in that bucket, after the upload to the archive succeeds. Only mailboxes that still have a password parameter are mirrored: the archive of someone already deleted needs a one-time copy. A failed mirror fails the build, so the alarm covers it.
+
+```hcl
+  offsite_bucket = { name = "example-offsite", region = "us-west-2" }
+```
+
+The module does not create the bucket. Create it in another account, versioned, with object ownership `BucketOwnerEnforced`, SSE-S3 default encryption (the build has no KMS grant) and a lifecycle rule that aborts incomplete multipart uploads. If its region is opt-in, enable it in the build's account too. Its bucket policy must allow the build's role, `arn:aws:iam::<account>:role/<name>`:
+
+- `s3:ListBucket` on the bucket
+- `s3:PutObject` and `s3:DeleteObject` on `<bucket ARN>/mail/*`
+
+Without `s3:DeleteObjectVersion` the build only adds delete markers. How long replaced and removed files are kept is the bucket's lifecycle configuration. A deleted person's off-site archive stops updating, as the archive does.
+
 ## Restore
 
 [scripts/mail-restore.sh](../../scripts/mail-restore.sh) runs from a checkout of this repository, with AWS credentials and region in the environment. It needs `aws`, and `mbsync` to push.
@@ -55,3 +70,11 @@ With `alarm_topic_arn` set, one alarm fires when two days in a row have no succe
 To restore somewhere else, download, then edit `Host`, `User` and `PassCmd` for the address in `~/mail-backup/mbsyncrc` and run `mbsync -c ~/mail-backup/mbsyncrc restore-<address>` after removing every `.mbsyncstate` and `.uidvalidity` under `~/mail-backup/<address>/`. A Maildir reader can also open that directory directly.
 
 To recover a file removed or replaced within the last 365 days, list its versions with `aws s3api list-object-versions --bucket <bucket> --prefix mail/<address>/`.
+
+The off-site mirror holds only `mail/`, so `mail-restore.sh` cannot read it. With read-only credentials for its account, download the mailbox and write its mbsync configuration from a checkout of this repository, then restore somewhere else as above:
+
+```sh
+aws s3 sync --only-show-errors s3://<off-site bucket>/mail/<address> ~/mail-backup/<address> --delete
+find ~/mail-backup/<address> -name .uidvalidity -execdir mkdir -p cur new tmp \;
+(. modules/mail-backup/mbsyncrc.sh && print_mbsyncrc <imap host> <region> <password_parameter_prefix> <mail_domain> <handle>) >~/mail-backup/mbsyncrc
+```

@@ -27,11 +27,13 @@ EOF
 }
 
 # _backup FAIL_PATTERN [PARAMETERS]
+# OFFSITE_BUCKET and OFFSITE_REGION come from STUB_OFFSITE_BUCKET and STUB_OFFSITE_REGION.
 _backup() {
   : >"$WORK/calls"
   rm -f "$WORK/user/.mbsyncrc"
   env PATH="$WORK/bin:$PATH" HOME="$WORK/user" CALLS="$WORK/calls" STUB_FAIL="$1" \
     STUB_PARAMETERS="${2-$TWO_PARAMETERS}" \
+    OFFSITE_BUCKET="${STUB_OFFSITE_BUCKET:-}" OFFSITE_REGION="${STUB_OFFSITE_REGION:-}" \
     ARCHIVE_BUCKET=archive PASSWORD_PARAMETER_PREFIX=/example/mail MAIL_DOMAIN=example.test \
     IMAP_HOST=imap.example.test AWS_REGION=ca-central-1 sh "$BACKUP"
 }
@@ -47,6 +49,16 @@ _state_uploads() {
 
 _pulls() {
   grep -c '^mbsync ' "$WORK/calls" || true
+}
+
+# _offsite_passes ADDRESS FILTER: uploads of ADDRESS to the mirror that start with FILTER.
+_offsite_passes() {
+  grep -c "^aws s3 sync --only-show-errors $WORK/user/mail-backup/$1 s3://offsite/mail/$1 --delete $2.*--region ca-west-1\$" \
+    "$WORK/calls" || true
+}
+
+_offsite_calls() {
+  grep -c -e 's3://offsite' -e '--region' "$WORK/calls" || true
 }
 
 # _config_lines LINE: how often the configuration holds exactly LINE.
@@ -119,6 +131,37 @@ _test_mailboxes() {
     MAIL_DOMAIN=example.test IMAP_HOST=imap.example.test AWS_REGION=ca-central-1 sh "$BACKUP"
 }
 
+_test_offsite() {
+  assert_status "a run without a mirror succeeds" 0 _backup ""
+  assert_eq "no mirror makes no off-site call" 0 "$(_offsite_calls)"
+
+  STUB_OFFSITE_BUCKET=offsite
+  STUB_OFFSITE_REGION=ca-west-1
+  assert_status "a mirrored run succeeds" 0 _backup ""
+  for _test_offsite_address in a@example.test b@example.test; do
+    assert_eq "$_test_offsite_address messages are mirrored" 1 \
+      "$(_offsite_passes "$_test_offsite_address" '--exclude \*\.mbsyncstate')"
+    assert_eq "$_test_offsite_address sync state is mirrored" 1 \
+      "$(_offsite_passes "$_test_offsite_address" '--exclude \* --include')"
+  done
+
+  assert_status "a failed mirror fails the run" 1 _backup "s3://offsite/mail/a@example.test"
+  assert_eq "the other mailbox is still archived" 1 \
+    "$(grep -c 's3://archive/mail/b@example.test --delete --exclude \* --include' "$WORK/calls")"
+  assert_eq "the other mailbox is still mirrored" 1 \
+    "$(_offsite_passes b@example.test '--exclude \* --include')"
+
+  assert_status "a failed archive upload fails a mirrored run" 1 \
+    _backup "s3://archive/mail/a@example.test --delete"
+  assert_eq "what the archive refused is not mirrored" 0 \
+    "$(grep -c 's3://offsite/mail/a@example.test' "$WORK/calls" || true)"
+
+  STUB_OFFSITE_REGION=""
+  assert_status "a mirror without a region is an error" 1 _backup ""
+  assert_eq "it fails before any aws call" 0 "$(grep -c '^aws ' "$WORK/calls" || true)"
+  STUB_OFFSITE_BUCKET=""
+}
+
 main() {
   make_work mail-backup
   _write_stubs
@@ -126,6 +169,7 @@ main() {
   _test_mailboxes
   _test_discovery
   _test_configuration
+  _test_offsite
 
   finish
 }

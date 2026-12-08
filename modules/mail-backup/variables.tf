@@ -56,3 +56,22 @@ variable "alarm_topic_arn" {
   type        = string
   default     = null
 }
+
+variable "offsite_bucket" {
+  description = "Existing bucket, normally in another account, that each run also mirrors the mailboxes into; null keeps only the module's own archive."
+  type = object({
+    name   = string
+    region = string
+  })
+  default = null
+
+  validation {
+    condition     = var.offsite_bucket == null ? true : can(regex("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.offsite_bucket.name))
+    error_message = "The off-site bucket name must be a bare S3 bucket name, not an ARN or URL, because it is written into the build's grant and upload URL as it stands."
+  }
+
+  validation {
+    condition     = var.offsite_bucket == null ? true : can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]+$", var.offsite_bucket.region))
+    error_message = "The off-site bucket region must be a region code such as us-west-2, because the build uploads to that region's endpoint."
+  }
+}
