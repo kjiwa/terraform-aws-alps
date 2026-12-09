@@ -663,3 +663,13 @@ run "rejects_empty_reply_as_pattern" {
 
   expect_failures = [var.reply_as_pattern]
 }
+
+run "reply_as_pattern_rejects_syntax_only_re2_reads" {
+  command = plan
+
+  variables {
+    reply_as_pattern = "(?i).*@example\\.test"
+  }
+
+  expect_failures = [var.reply_as_pattern]
+}

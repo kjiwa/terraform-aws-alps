@@ -726,11 +726,21 @@ const envelopeAddress = (address) => {
   return { Name: "", Mailbox, Host };
 };
 
+// The inbox stands in for Sent: it is the one mailbox the fixture can open.
+const markSent = (json) => {
+  const mailboxes = [...(json.Mailboxes ?? []), json.Mailbox, json.Inbox].filter(Boolean);
+  for (const mailbox of mailboxes) {
+    if (mailbox.Mailbox === "INBOX") mailbox.Attrs = ["\\Sent"];
+    else if (mailbox.Mailbox === "Sent") mailbox.Attrs = [];
+  }
+};
+
 const SEND = "alps-floating-composer .send-actions alps-button[variant=primary]";
 
-// Opens a reply to the second message, readdressed to `to` and optionally resent `from`, from an account with a display
+// Opens a reply to the second message, readdressed to `to`, optionally resent `from` or in a
+// mailbox the server marks as `sent`, from an account with a display
 // name and no saved identity.
-async function replyTo(to, action, from) {
+async function replyTo(to, action, { from, sent } = {}) {
   const readdress = (message) => {
     if (message.UID !== "2") return;
     message.Envelope.To = to.map(envelopeAddress);
@@ -741,6 +751,13 @@ async function replyTo(to, action, from) {
       const response = await route.fetch();
       const json = await response.json();
       for (const message of json.Messages ?? [json.Message]) readdress(message);
+      if (sent) markSent(json);
+      await route.fulfill({ response, json });
+    });
+    await page.route(/\/mailboxes(\?.*)?$/, async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      if (sent) markSent(json);
       await route.fulfill({ response, json });
     });
     await page.route(/\/settings$/, (route) => route.fulfill({ json: { Settings: { from: DISPLAY_NAME } } }));
@@ -789,17 +806,27 @@ describe("replying from an address that matches the reply-as pattern", () => {
     assert.equal((await send(page)).from, undefined);
   });
 
-  test("answers someone else's matching address from the account, back to them", async () => {
-    const theirs = "tools.p2m9x@example.test";
-    const page = await replyTo([USER, MEMBER], "Reply", theirs);
-    assert.equal(await page.locator(SENDER).count(), 0);
+  const THEIRS = "tools.p2m9x@example.test";
+
+  for (const [name, to] of [["the account", [USER, MEMBER]], ["a list", ["list@lists.test"]]]) {
+    test(`answers someone else's matching address, sent to ${name}, from the account and back to them`, async () => {
+      const page = await replyTo(to, "Reply", { from: THEIRS });
+      assert.equal(await page.locator(SENDER).count(), 0);
+      const fields = await send(page);
+      assert.equal(fields.from, undefined);
+      assert.equal(fields.to, THEIRS);
+    });
+  }
+
+  test("keeps someone else's matching address among the recipients when the account is one too", async () => {
+    const page = await replyTo([THEIRS, USER], "Reply All");
     const fields = await send(page);
     assert.equal(fields.from, undefined);
-    assert.equal(fields.to, theirs);
+    assert.match(`${fields.to},${fields.cc}`, new RegExp(THEIRS));
   });
 
   test("follows up on mail sent from a matching address from that address", async () => {
-    const page = await replyTo([MEMBER], "Reply", ALIAS);
+    const page = await replyTo([MEMBER], "Reply", { from: ALIAS, sent: true });
     assert.equal((await send(page)).from, ALIAS);
   });
 

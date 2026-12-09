@@ -128,7 +128,7 @@ The build role writes logs, reads the bucket and updates only the Alps function.
 ## Limits
 
 - A Bcc'd message names no `reply_as_pattern` address, so its reply goes from the account.
-- `reply_as_pattern` cannot tell whose an address is. A reply to a message copied to someone else's matching address, or a follow-up on one from it that did not name the account, can start from it; the mail server refuses the send, and the account can be picked in the From row.
+- `reply_as_pattern` cannot tell whose an address is. A From it matches counts as the person's only on mail in Sent or Drafts. A message addressed to someone else's matching address and not to the account can still start from it; the mail server refuses the send, and the account can be picked in the From row.
 - API Gateway carries about 4.5 MB per request or response, so larger attachments fail.
 - Alps keeps sessions in each Lambda environment and rebuilds an unknown one from the login cookie, so a cold start costs one extra sign-in step but not a login.
 - Rotating `login_key_version` signs everyone out of webmail.

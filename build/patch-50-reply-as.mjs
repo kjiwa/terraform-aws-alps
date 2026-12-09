@@ -33,8 +33,10 @@ const patchIdentities = (alpsDir, pattern) =>
       `const REPLY_AS = new RegExp(${JSON.stringify(`^(?:${pattern})$`)}, 'i');
 
 /** \`address\` as a sender that needs no saved identity, when the pattern matches it. */
-const replyAsIdentity = (address: string): Identity | null =>
-  identityAddress(address) && REPLY_AS.test(address) ? { name: '', address } : null;
+const replyAsIdentity = (address: string): Identity | null => {
+  const canonical = identityAddress(address);
+  return canonical && REPLY_AS.test(canonical) ? { name: '', address: canonical } : null;
+};
 
 /** The identity \`address\` names, if it is one. */
 `,
@@ -45,11 +47,17 @@ const replyAsIdentity = (address: string): Identity | null =>
     ],
     ["if (!envelope || !identities?.length) return undefined;", "if (!envelope) return undefined;"],
     [
+      "  identities: readonly Identity[] | undefined,\n): string | undefined {\n",
+      "  identities: readonly Identity[] | undefined,\n  mine = false,\n): string | undefined {\n",
+    ],
+    // The pattern cannot tell whose an address is: the account and the saved identities come
+    // first, and a From counts only on mail the folder says the user wrote.
+    [
       "  for (const address of [envelope.From?.[0], ...(envelope.To ?? []), ...(envelope.Cc ?? [])].map(envelopeAddress)) {\n",
       `  const [from, ...to] = [envelope.From?.[0], ...(envelope.To ?? []), ...(envelope.Cc ?? [])].map(envelopeAddress);
-  // A From that only the pattern knows may be someone else's, so who it was sent to counts first.
-  const known = sameAddress(from, own) || identities?.some((identity) => sameAddress(identity.address, from));
-  for (const address of known ? [from, ...to] : [...to, from]) {
+  const listed = (a: string) => sameAddress(a, own) || !!identities?.some((identity) => sameAddress(identity.address, a));
+  const recipients = [...to.filter(listed), ...to.filter((a) => !listed(a))];
+  for (const address of mine || listed(from) ? [from, ...recipients] : recipients) {
 `,
     ],
   ]);
@@ -74,7 +82,7 @@ const patchComposer = (alpsDir) =>
     const chosen = findIdentity(saved, this.instance.from);
     if (chosen && !saved.includes(chosen)) this._replyAs = { composer: this.instance.id, sender: chosen };
     const matched = this._replyAs?.composer === this.instance.id ? this._replyAs.sender : undefined;
-    const identities = matched ? [...saved, matched] : saved;
+    const identities = matched && !saved.some((identity) => sameAddress(identity.address, matched.address)) ? [...saved, matched] : saved;
     if (identities.length === 0) return '';
 `,
     ],
@@ -93,13 +101,34 @@ const quoteCall = (message, self) => `${message}.hasHtml,
 // Only the address the answer is sent from: another match may be someone else's.
 const patchReader = (alpsDir) =>
   replaceAll(alpsDir, READER, [
-    ["private ownAddresses(): string[] {", "private ownAddresses(envelope: any): string[] {"],
+    ["private ownAddresses(): string[] {", "private ownAddresses(envelope: any, mine: boolean): string[] {"],
     [
       "...(state?.identities ?? []).map(identity => identity.address),",
-      "...(state?.identities ?? []).map(identity => identity.address),\n      this.senderFor(envelope) ?? '',",
+      "...(state?.identities ?? []).map(identity => identity.address),\n      this.senderFor(envelope, mine) ?? '',",
     ],
-    [quoteCall("this", ""), quoteCall("this", "this.message.Envelope")],
-    [quoteCall("item", ""), quoteCall("item", "item.message.Envelope")],
+    [
+      "private senderFor(envelope: any): string | undefined {",
+      `private wrote(mailbox: string): boolean {
+    return ['sent', 'drafts'].includes(mailboxRoleByName(mailbox || '', this.mailboxes) ?? '');
+  }
+
+  private senderFor(envelope: any, mine: boolean): string | undefined {`,
+    ],
+    [
+      "ownAddress(state) || activeUsername() || '', state?.identities);",
+      "ownAddress(state) || activeUsername() || '', state?.identities, mine);",
+    ],
+    [
+      quoteCall("this", ""),
+      quoteCall("this", "this.message.Envelope, this.wrote(this.message.Mailbox || this.mailbox)"),
+    ],
+    [quoteCall("item", ""), quoteCall("item", "item.message.Envelope, this.wrote(item.mailbox)")],
+    [
+      "from: this.senderFor(this.message.Envelope),",
+      "from: this.senderFor(this.message.Envelope, this.wrote(this.message.Mailbox || this.mailbox)),",
+    ],
+    ["from: this.senderFor(item.message.Envelope),", "from: this.senderFor(item.message.Envelope, this.wrote(item.mailbox)),"],
+    ["from: this.senderFor({ From: msg.Envelope?.From }),", "from: this.senderFor({ From: msg.Envelope?.From }, true),"],
   ]);
 
 const patchBase = (alpsDir, inputsDir, pattern) => {

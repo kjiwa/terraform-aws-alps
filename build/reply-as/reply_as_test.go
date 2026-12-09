@@ -6,12 +6,15 @@ import (
 	"testing"
 )
 
+// Upstream's tests expect addresses no identity names to be refused, whatever pattern the
+// build was given.
+func init() { replyAs = compileReplyAs("") }
+
 // A send from an address the pattern matches goes out from the address alone, never under
 // the account's display name. One it does not match, or not written bare, is refused.
 func TestHTTP_AMessageFromAReplyAsAddress(t *testing.T) {
-	configured := replyAs
 	replyAs = compileReplyAs(`[a-z]+\.[a-z0-9]{5}@work\.example`)
-	t.Cleanup(func() { replyAs = configured })
+	t.Cleanup(func() { replyAs = compileReplyAs("") })
 
 	smtpServer, rec := listenRecorder(t)
 	s := newTestServerWithSMTP(t, smtpServer)

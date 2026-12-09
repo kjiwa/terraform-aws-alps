@@ -296,7 +296,12 @@ variable "reply_as_pattern" {
 
   validation {
     condition     = var.reply_as_pattern == null ? true : var.reply_as_pattern != "" && can(regexall(var.reply_as_pattern, ""))
-    error_message = "The reply-as pattern must be null or a non-empty regular expression, because an empty one would offer every address as a sender."
+    error_message = "The reply-as pattern must be a non-empty regular expression, or null to leave Alps unchanged."
+  }
+
+  validation {
+    condition     = var.reply_as_pattern == null ? true : !can(regex("\\(\\?[^:]|\\[\\[:|\\\\[AzQ]", var.reply_as_pattern))
+    error_message = "The reply-as pattern must read the same in RE2 and JavaScript, so it cannot use (? groups other than (?:, [[: classes, or the \\A, \\z and \\Q escapes."
   }
 }
 
