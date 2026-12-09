@@ -30,4 +30,5 @@ export const FIXTURE_SETTINGS = {
   portal_url: "https://example.test/",
   suite: FIXTURE_SUITE,
   fonts: [],
+  reply_as_pattern: "^[a-z0-9-]+\\.[a-z0-9]{5}@example\\.test$",
 };

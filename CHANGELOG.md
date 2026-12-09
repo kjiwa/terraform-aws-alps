@@ -2,6 +2,12 @@
 
 All notable changes are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and the project follows [Semantic Versioning](https://semver.org/). Until 1.0.0, a minor release may include breaking changes.
 
+## [0.10.0] - 2026-12-08
+
+### Added
+
+- Input `reply_as_pattern`: a regular expression over a full address, valid in both RE2 and JavaScript. A reply to a message that names a matching address goes out from it, with no display name and without a saved identity; the mail server decides whether to accept it. Null, the default, leaves Alps unchanged.
+
 ## [0.9.0] - 2026-12-08
 
 ### Added

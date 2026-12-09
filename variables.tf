@@ -289,6 +289,22 @@ variable "dmarc_reports" {
   default     = false
 }
 
+variable "reply_as_pattern" {
+  description = "Regular expression over a full address, valid in both RE2 and JavaScript; a person may send from any address it matches, and the mail server decides whether to accept it. Null leaves Alps unchanged."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.reply_as_pattern == null ? true : var.reply_as_pattern != "" && can(regexall(var.reply_as_pattern, ""))
+    error_message = "The reply-as pattern must be a non-empty regular expression, or null to leave Alps unchanged."
+  }
+
+  validation {
+    condition     = var.reply_as_pattern == null ? true : !can(regex("\\(\\?[^:]|\\[\\[:|\\\\[AzQ]", var.reply_as_pattern))
+    error_message = "The reply-as pattern must read the same in RE2 and JavaScript, so it cannot use (? groups other than (?:, [[: classes, or the \\A, \\z and \\Q escapes."
+  }
+}
+
 variable "alarm_topic_arn" {
   description = "SNS topic, in this module's region, that receives the function and API alarms; null creates none."
   type        = string
