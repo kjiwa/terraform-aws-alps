@@ -91,6 +91,7 @@ Build inputs go to a private, versioned bucket as one archive. Writing it starts
 - `patch-30-sso` makes the sign-in route redirect to `/sso/start`. After a sign-out it shows "Signed out" with links to sign in again and back to the portal (`portal_url`). `#/login?password` shows the stock form as a break-glass way in. With `suite`, Sign Out goes to the suite's sign-out and the card's link back to the suite's home.
 
 - `patch-40-plugins` adds every Go plugin directory in the inputs' `plugins/` to the Alps tree: it copies it to `plugins/<name>`, imports it in `cmd/alps/plugins.go` and appends its `icons.svg` symbols to the sprite, and `build.sh` runs `go test ./plugins/...` before the binary build. Only plugins that a variable enables are put in the inputs and listed in `alps.toml`. To ship another plugin, add `build/plugins/<name>/` (`plugin.go`, tests, `icons.svg`, `frontend/`) and a variable that adds its name to `extra_plugins` in `locals.tf`.
+- `patch-50-reply-as` does nothing without `reply_as_pattern`. With it, an address the pattern matches, whole and in any case, is a sender that needs no saved identity (sources in `build/reply-as/`): a reply, a forward or a draft starts from it when the message names it in From, To or Cc, in Alps's order for identities; the composer offers it, and Reply All leaves it out; the server accepts it. It goes out as the bare address, with no display name and without the account's Reply-To. `build.sh` then runs `go test ./plugins/...` too.
 - `dmarc_reports` enables the built-in DMARC plugin: a tab that reads aggregate reports from a mailbox folder named `DMARC` (gzip, zip or plain XML attachments) and summarizes them by sending source. Filing the reports into that folder is a mail filter rule, not part of this module.
 
 The build stops if the first page asks for more than six assets, or if the frontend names a file it does not contain.
@@ -105,7 +106,7 @@ sh <inputs>/build.sh <output.zip>
 
 | Input | Holds |
 |---|---|
-| `settings.json` | `title` and `alps_ref`. `portal_url` for `patch-30-sso`. Optional `skip_patches`, such as `["patch-30-sso"]` for the stock password login; `login_title`, `true` to show the title on the sign-in card; `suite`, shaped as the input; and `fonts`, each `family`, `weight`, `woff2_base64` and the `file` name to serve it as |
+| `settings.json` | `title` and `alps_ref`. `portal_url` for `patch-30-sso`. Optional `skip_patches`, such as `["patch-30-sso"]` for the stock password login; `login_title`, `true` to show the title on the sign-in card; `reply_as_pattern`, as the input; `suite`, shaped as the input; and `fonts`, each `family`, `weight`, `woff2_base64` and the `file` name to serve it as |
 | `theme.css`, `icon.svg` | The theme and icon above; either may be empty |
 | `suite.css` | The suite kit, whose first line is `/* suite-kit 1 */`; read only with `suite` |
 | `fonts/` | Optional font files. `theme.css`'s `@font-face` rules are then served from them |
@@ -122,10 +123,12 @@ Set `alarm_topic_arn` to alarm each function's `Errors` and `Throttles` and the 
 
 Run the patch tests with `ALPS_DIR=<checkout of alps_ref> sh tests/build/run.sh`; without `ALPS_DIR` the pinned ref is fetched. Node and Go are pinned in `build/buildspec.yml` and checked against published checksums.
 
-The build role writes logs, reads the bucket and updates only the Alps function. Changing `alps_ref`, `title`, `host`, `portal_url`, the theme, the icon, `suite`, `fonts` or anything under `build/` and applying starts a build.
+The build role writes logs, reads the bucket and updates only the Alps function. Changing `alps_ref`, `title`, `host`, `portal_url`, the theme, the icon, `suite`, `fonts`, `reply_as_pattern` or anything under `build/` and applying starts a build.
 
 ## Limits
 
+- A Bcc'd message names no `reply_as_pattern` address, so its reply goes from the account.
+- `reply_as_pattern` cannot tell whose an address is. A reply to a message from or to someone else's matching address can start from it; the mail server refuses the send, and the account can be picked in the From row.
 - API Gateway carries about 4.5 MB per request or response, so larger attachments fail.
 - Alps keeps sessions in each Lambda environment and rebuilds an unknown one from the login cookie, so a cold start costs one extra sign-in step but not a login.
 - Rotating `login_key_version` signs everyone out of webmail.
@@ -230,6 +233,7 @@ The last test builds the patched frontend for a neutral suite, renders it and th
 | login\_key\_version | Version of the generated login key; raising it signs everyone out of webmail. | `number` | `1` | no |
 | memory\_size | Memory in MB for the Alps function. | `number` | `512` | no |
 | name | Prefix for resource names. | `string` | `"alps"` | no |
+| reply\_as\_pattern | Regular expression over a full address, valid in both RE2 and JavaScript; a person may send from any address it matches, and the mail server decides whether to accept it. Null leaves Alps unchanged. | `string` | `null` | no |
 | sieve\_url | ManageSieve server URL, such as managesieve://imap.example.test:4190, or null to omit the filters plugin. | `string` | `null` | no |
 | suite | Suite the webmail belongs to (object): its name, its home url, and the apps listed after Home in the order given; every url is an https:// URL and the home url has no #. The app named like title is marked current. null keeps the Alps header. | ```object({ name = string url = string apps = optional(list(object({ name = string url = string })), []) })``` | `null` | no |
 | suite\_css | The suite kit's stylesheet, from the portal's suite\_css output; required when suite is set. | `string` | `null` | no |

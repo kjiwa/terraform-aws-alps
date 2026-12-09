@@ -59,12 +59,13 @@ locals {
       "suite.css" = var.suite_css == null ? "" : var.suite_css
       "icon.svg"  = var.icon_svg == null ? "" : var.icon_svg
       "settings.json" = jsonencode({
-        title      = var.title
-        alps_ref   = var.alps_ref
-        host       = var.host
-        portal_url = var.portal_url
-        suite      = var.suite
-        fonts      = local.fonts
+        title            = var.title
+        alps_ref         = var.alps_ref
+        host             = var.host
+        portal_url       = var.portal_url
+        suite            = var.suite
+        fonts            = local.fonts
+        reply_as_pattern = var.reply_as_pattern
       })
     },
   )

@@ -289,6 +289,17 @@ variable "dmarc_reports" {
   default     = false
 }
 
+variable "reply_as_pattern" {
+  description = "Regular expression over a full address, valid in both RE2 and JavaScript; a person may send from any address it matches, and the mail server decides whether to accept it. Null leaves Alps unchanged."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.reply_as_pattern == null ? true : var.reply_as_pattern != "" && can(regexall(var.reply_as_pattern, ""))
+    error_message = "The reply-as pattern must be null or a non-empty regular expression, because an empty one would offer every address as a sender."
+  }
+}
+
 variable "alarm_topic_arn" {
   description = "SNS topic, in this module's region, that receives the function and API alarms; null creates none."
   type        = string

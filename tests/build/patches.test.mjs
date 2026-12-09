@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   addPlugins, BUILD_DIR, copyTree, ICON_SVG, pinnedTree, read, releasedBuild, runPatch, SETTINGS, SKIP_MESSAGE, snapshot, SUITE,
@@ -749,4 +749,69 @@ describe("without a suite, the patches make what v0.5.0 made", { skip: skip() },
       assert.equal(read(now, file), read(before, file), file);
     }
   });
+});
+
+const IDENTITIES = "frontend/src/utils/identities.ts";
+const COMPOSER = `${COMPONENTS}/alps-floating-composer.ts`;
+const READER = `${COMPONENTS}/message-reader.ts`;
+const BASE_ROUTES = "plugins/base/routes.go";
+const REPLY_AS = "^[a-z]+\\.[a-z0-9]{5}@example\\.test$";
+const replyAsInputs = (pattern) => writeInputs({ "settings.json": JSON.stringify({ ...SETTINGS, reply_as_pattern: pattern }) });
+
+describe("patch-50-reply-as.mjs", { skip: skip() }, () => {
+  const run = (tree, inputs) => runPatch("patch-50-reply-as.mjs", tree, inputs);
+  const withSources = (inputs) => {
+    cpSync(join(BUILD_DIR, "reply-as"), join(inputs, "reply-as"), { recursive: true });
+    return inputs;
+  };
+
+  for (const pattern of [undefined, null]) {
+    test(`changes nothing with a ${pattern} pattern`, () => {
+      const tree = copyTree(pristine);
+      const before = snapshot(tree);
+      assert.equal(run(tree, replyAsInputs(pattern)).status, 0);
+      assert.deepEqual(snapshot(tree), before);
+    });
+  }
+
+  test("writes the pattern once for each language and fails cleanly when run twice", () => {
+    const tree = copyTree(pristine);
+    const inputs = withSources(replyAsInputs(REPLY_AS));
+    const first = run(tree, inputs);
+    assert.equal(first.status, 0, first.stderr);
+    assert.ok(read(tree, IDENTITIES).includes(JSON.stringify(`^(?:${REPLY_AS})$`)));
+    assert.ok(read(tree, "plugins/base/reply_as_pattern.go").includes(JSON.stringify(REPLY_AS)));
+    assert.ok(existsSync(join(tree, "plugins/base/reply_as_test.go")));
+
+    const again = run(tree, inputs);
+    assert.equal(again.status, 1);
+    assert.match(again.stderr, /^patch-50-reply-as: .*expected exactly one match/m);
+  });
+
+  test("refuses a pattern JavaScript cannot read", () => {
+    const result = run(copyTree(pristine), withSources(replyAsInputs("(?P<x>a)@example")));
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /^patch-50-reply-as: settings\.json: reply_as_pattern/m);
+  });
+
+  for (const [file, needle, mutate] of [
+    [IDENTITIES, "identities?.length", (t) => t.replace("!identities?.length", "!identities")],
+    [IDENTITIES, "sameAddress(identity.address", (t) => t.replace("sameAddress(identity.address, address)) ?? null", "sameAddress(identity.address, address)) || null")],
+    [COMPOSER, "identities.length === 0", (t) => t.replace("if (identities.length === 0) return '';", "")],
+    [READER, "ownAddresses", (t) => t.replace("private ownAddresses()", "private selfAddresses()")],
+    [BASE_ROUTES, "errSenderNotAllowed", (t) => t.replace("address, errSenderNotAllowed)", "address, errNoSender)")],
+  ]) {
+    test(`fails naming ${needle} in ${file} when the anchor is gone`, () => {
+      const tree = copyTree(pristine);
+      const text = read(tree, file);
+      const mutated = mutate(text);
+      assert.notEqual(mutated, text, "the mutation must remove something");
+      write(tree, file, mutated);
+      const result = run(tree, withSources(replyAsInputs(REPLY_AS)));
+      assert.equal(result.status, 1, result.stderr);
+      assert.ok(result.stderr.includes(file), result.stderr);
+      assert.ok(result.stderr.includes(needle), result.stderr);
+      assert.match(result.stderr, /found 0/);
+    });
+  }
 });

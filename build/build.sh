@@ -92,9 +92,10 @@ LIST
   done
 }
 
-# _test_plugins ALPS_DIR: runs the plugin tests when the inputs add plugins.
+# _test_plugins ALPS_DIR: runs the plugin tests when the inputs add plugins or
+# patch-50-reply-as added its test to the base plugin.
 _test_plugins() {
-  [ -d "$INPUTS/plugins" ] || return 0
+  [ -d "$INPUTS/plugins" ] || [ -f "$1/plugins/base/reply_as.go" ] || return 0
   (cd "$1" && go test ./plugins/...)
 }
 

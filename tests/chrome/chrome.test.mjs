@@ -26,13 +26,14 @@ after(async () => {
 });
 
 // `heard` collects the console's messages from before the page loads.
-async function open({ width, scheme, path, ready, signedIn = false, notice, heard }) {
+async function open({ width, scheme, path, ready, signedIn = false, notice, heard, prepare }) {
   const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme, locale: "en-US", reducedMotion: "reduce" });
   if (signedIn) await context.addCookies([{ name: "alps_logged_in", value: "1", url: server.url }]);
   if (notice) await context.addInitScript((value) => sessionStorage.setItem("alps-login-notice", value), notice);
   const page = await context.newPage();
   page.setDefaultTimeout(4000);
   if (heard) page.on("console", (message) => heard.push(message.text()));
+  await prepare?.(page);
   await page.goto(`${server.url}${path}`);
   await page.waitForSelector(ready);
   await page.evaluate(() => document.fonts.ready);
@@ -714,3 +715,81 @@ for (const width of WIDTHS) {
     });
   }
 }
+
+const ALIAS = "seeds.k3x9q@example.test";
+const MEMBER = "robin@example.test";
+const DISPLAY_NAME = "Alex Gardener";
+const isolated = (address) => `\u2066${address}\u2069`;
+
+const envelopeAddress = (address) => {
+  const [Mailbox, Host] = address.split("@");
+  return { Name: "", Mailbox, Host };
+};
+
+const SEND = "alps-floating-composer .send-actions alps-button[variant=primary]";
+
+// Opens a reply to the second message, readdressed to `to`, from an account with a display
+// name and no saved identity.
+async function replyTo(to, action) {
+  const readdress = (message) => {
+    if (message.UID === "2") message.Envelope.To = to.map(envelopeAddress);
+  };
+  const prepare = async (page) => {
+    await page.route(/\/mailboxes\/INBOX(\/messages\/2)?(\?.*)?$/, async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      for (const message of json.Messages ?? [json.Message]) readdress(message);
+      await route.fulfill({ response, json });
+    });
+    await page.route(/\/settings$/, (route) => route.fulfill({ json: { Settings: { from: DISPLAY_NAME } } }));
+    await page.route(/\/messages$/, (route) => route.fulfill({ json: {} }));
+  };
+  const page = await mailbox({ width: 1280, scheme: "light", prepare });
+  await page.getByText("Lunch on Thursday?").first().click();
+  await page.locator("alps-message-reader .dropdown-item", { hasText: action }).first().dispatchEvent("click");
+  await page.locator(SEND).waitFor();
+  return page;
+}
+
+const SENDER = "alps-floating-composer select.sender-select";
+
+const formFields = (request) =>
+  Object.fromEntries([...(request.postData() ?? "").matchAll(/name="([^"]+)"\r\n\r\n([\s\S]*?)\r\n--/g)].map(([, name, value]) => [name, value]));
+
+const isSend = (request) => request.method() === "POST" && /\/messages$/.test(request.url()) && !formFields(request).save_as_draft;
+
+// The fields Send posts, once the time to undo it has passed.
+async function send(page) {
+  const posted = page.waitForRequest(isSend, { timeout: 20000 });
+  await page.locator(SEND).click();
+  return formFields(await posted);
+}
+
+describe("replying from an address that matches the reply-as pattern", () => {
+  test("offers it without a display name and sends from it, addressing everyone else", async () => {
+    const page = await replyTo([ALIAS, MEMBER], "Reply All");
+    const selected = page.locator(`${SENDER} option:checked`);
+    assert.equal(await selected.textContent(), isolated(ALIAS));
+    assert.equal(await page.locator(`${SENDER} option`).count(), 2);
+    const fields = await send(page);
+    assert.equal(fields.from, ALIAS);
+    assert.equal(fields.reply_to, undefined);
+    assert.match(fields.to, /sender@example\.test/);
+    assert.match(fields.to, new RegExp(MEMBER));
+    assert.doesNotMatch(`${fields.to},${fields.cc}`, new RegExp(ALIAS));
+  });
+
+  test("keeps it on offer after the account is picked", async () => {
+    const page = await replyTo([ALIAS], "Reply");
+    await page.locator(SENDER).selectOption(USER);
+    await page.locator(SENDER).selectOption(ALIAS);
+    await page.locator(SENDER).selectOption(USER);
+    assert.equal((await send(page)).from, undefined);
+  });
+
+  test("leaves a member's address that does not match alone", async () => {
+    const page = await replyTo([MEMBER], "Reply");
+    assert.equal(await page.locator(SENDER).count(), 0);
+    assert.equal((await send(page)).from, undefined);
+  });
+});

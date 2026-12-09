@@ -228,8 +228,8 @@ run "build_pipeline_inputs_and_trigger" {
   }
 
   assert {
-    condition     = jsondecode(local.build_files["settings.json"]) == { title = "Mail", alps_ref = "5cd9a1df460f4c56acc21dbd2c07cb8ea0623905", host = "mail.example.test", portal_url = "https://example.test/", suite = null, fonts = [] }
-    error_message = "settings.json must carry the title, the Alps ref, the host, the portal URL, no suite and no fonts."
+    condition     = jsondecode(local.build_files["settings.json"]) == { title = "Mail", alps_ref = "5cd9a1df460f4c56acc21dbd2c07cb8ea0623905", host = "mail.example.test", portal_url = "https://example.test/", suite = null, fonts = [], reply_as_pattern = null }
+    error_message = "settings.json must carry the title, the Alps ref, the host, the portal URL, no suite, no fonts and no reply-as pattern."
   }
 
   assert {
@@ -629,4 +629,37 @@ run "rejects_theme_that_closes_the_style_element" {
   }
 
   expect_failures = [var.theme_css]
+}
+
+run "reply_as_pattern_reaches_the_build" {
+  command = plan
+
+  variables {
+    reply_as_pattern = "^[a-z]+\\.[a-z0-9]{5}@example\\.test$"
+  }
+
+  assert {
+    condition     = jsondecode(local.build_files["settings.json"]).reply_as_pattern == var.reply_as_pattern && contains(keys(local.build_files), "patch-50-reply-as.mjs") && contains(keys(local.build_files), "reply-as/reply_as.go")
+    error_message = "The build inputs must carry the reply-as pattern, its patch and its sources."
+  }
+}
+
+run "rejects_reply_as_pattern_that_is_no_regular_expression" {
+  command = plan
+
+  variables {
+    reply_as_pattern = "(@example"
+  }
+
+  expect_failures = [var.reply_as_pattern]
+}
+
+run "rejects_empty_reply_as_pattern" {
+  command = plan
+
+  variables {
+    reply_as_pattern = ""
+  }
+
+  expect_failures = [var.reply_as_pattern]
 }

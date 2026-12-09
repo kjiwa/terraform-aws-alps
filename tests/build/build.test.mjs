@@ -13,7 +13,7 @@ const STUBS = {
   // init also makes the directory npm runs in.
   git: '[ "$3" = init ] && mkdir -p "$2/frontend"\n[ "$3" = rev-parse ] && printf "%s\\n" "$STUB_REF"\nexit 0',
   npm: '[ "$1" = run ] || exit 0\nmkdir -p dist/assets\ncp "$STUB_PAGE" dist/index.html\ncp "$STUB_SCRIPT" dist/assets/a.js\n: >dist/assets/a.css',
-  go: '[ "$1" = build ] || exit 0\nwhile [ "$#" -gt 1 ]; do\n  [ "$1" = -o ] && : >"$2"\n  shift\ndone',
+  go: '[ "$1" = test ] && printf "go %s\\n" "$*" >>"$STUB_LOG"\n[ "$1" = build ] || exit 0\nwhile [ "$#" -gt 1 ]; do\n  [ "$1" = -o ] && : >"$2"\n  shift\ndone',
   aws: 'printf "%s\\n" "$*" >>"$STUB_LOG"',
   uname: "echo Linux x86_64",
 };
@@ -95,6 +95,17 @@ describe("build.sh", () => {
     const result = build(fixture({ settings: { skip_patches: ["patch-30-sso"] } }), ["out/alps.zip"]);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.log, "patch-10-a\n");
+  });
+
+  test("runs the plugin tests for a patched reply-as sender, with no plugin in the inputs", () => {
+    const made = fixture();
+    writeFileSync(
+      join(made.inputs, "patch-50-a.mjs"),
+      'import { mkdirSync, writeFileSync } from "node:fs";\nconst dir = `${process.argv[2]}/plugins/base`;\nmkdirSync(dir, { recursive: true });\nwriteFileSync(`${dir}/reply_as.go`, "");\n',
+    );
+    const result = build(made, ["out/alps.zip"]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.log, /^go test \.\/plugins\/\.\.\.$/m);
   });
 
   test("refuses a skip_patches name that is no patch", () => {
