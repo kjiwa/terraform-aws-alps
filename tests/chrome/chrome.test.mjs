@@ -728,11 +728,13 @@ const envelopeAddress = (address) => {
 
 const SEND = "alps-floating-composer .send-actions alps-button[variant=primary]";
 
-// Opens a reply to the second message, readdressed to `to`, from an account with a display
+// Opens a reply to the second message, readdressed to `to` and optionally resent `from`, from an account with a display
 // name and no saved identity.
-async function replyTo(to, action) {
+async function replyTo(to, action, from) {
   const readdress = (message) => {
-    if (message.UID === "2") message.Envelope.To = to.map(envelopeAddress);
+    if (message.UID !== "2") return;
+    message.Envelope.To = to.map(envelopeAddress);
+    if (from) message.Envelope.From = [envelopeAddress(from)];
   };
   const prepare = async (page) => {
     await page.route(/\/mailboxes\/INBOX(\/messages\/2)?(\?.*)?$/, async (route) => {
@@ -785,6 +787,20 @@ describe("replying from an address that matches the reply-as pattern", () => {
     await page.locator(SENDER).selectOption(ALIAS);
     await page.locator(SENDER).selectOption(USER);
     assert.equal((await send(page)).from, undefined);
+  });
+
+  test("answers someone else's matching address from the account, back to them", async () => {
+    const theirs = "tools.p2m9x@example.test";
+    const page = await replyTo([USER, MEMBER], "Reply", theirs);
+    assert.equal(await page.locator(SENDER).count(), 0);
+    const fields = await send(page);
+    assert.equal(fields.from, undefined);
+    assert.equal(fields.to, theirs);
+  });
+
+  test("follows up on mail sent from a matching address from that address", async () => {
+    const page = await replyTo([MEMBER], "Reply", ALIAS);
+    assert.equal((await send(page)).from, ALIAS);
   });
 
   test("leaves a member's address that does not match alone", async () => {

@@ -44,6 +44,14 @@ const replyAsIdentity = (address: string): Identity | null =>
       "return identities?.find((identity) => sameAddress(identity.address, address)) ?? replyAsIdentity(address);\n}\n\n/**\n * A sender",
     ],
     ["if (!envelope || !identities?.length) return undefined;", "if (!envelope) return undefined;"],
+    [
+      "  for (const address of [envelope.From?.[0], ...(envelope.To ?? []), ...(envelope.Cc ?? [])].map(envelopeAddress)) {\n",
+      `  const [from, ...to] = [envelope.From?.[0], ...(envelope.To ?? []), ...(envelope.Cc ?? [])].map(envelopeAddress);
+  // A From that only the pattern knows may be someone else's, so who it was sent to counts first.
+  const known = sameAddress(from, own) || identities?.some((identity) => sameAddress(identity.address, from));
+  for (const address of known ? [from, ...to] : [...to, from]) {
+`,
+    ],
   ]);
 
 // The matched address is remembered for its composer: once the account is picked, nothing
